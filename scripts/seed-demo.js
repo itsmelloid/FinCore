@@ -258,7 +258,7 @@ async function seedGroup(formType, records, seen) {
       p_document_no: record.documentNo,
       p_entity_name: ENTITY,
       p_document_date: record.documentDate,
-      p_payload: record.payload,
+      p_payload: { ...record.payload, owner: DEMO_USERNAME },
       p_actor: DEMO_USERNAME
     });
     await applyStatus(Number(id), record.status);

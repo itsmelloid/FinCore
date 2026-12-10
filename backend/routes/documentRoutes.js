@@ -41,11 +41,35 @@ function isValidDate(value) {
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 }
 
-// Ids of documents currently in the Bin (soft deleted: payload.deletedAt is set).
-async function trashedDocumentIds() {
-  const { data, error } = await from('documents').select('id').filter('payload->>deletedAt', 'not.is', null);
+// Fields the server controls. Clients may not set or change these directly.
+const serverManagedKeys = ['owner', 'paid', 'paidAt', 'paidBy', 'deletedAt', 'deletedBy', 'deletedFromStatus'];
+
+// Lightweight metadata for every document, used to scope lists to the signed-in account.
+async function documentMetaById() {
+  const { data, error } = await from('documents')
+    .select('id,owner:payload->>owner,paid:payload->>paid,deletedAt:payload->>deletedAt');
   if (error) throw new Error(error.message);
-  return new Set((data || []).map((row) => Number(row.id)));
+  const meta = new Map();
+  for (const row of data || []) {
+    meta.set(Number(row.id), {
+      owner: row.owner || null,
+      paid: row.paid === 'true',
+      trashed: row.deletedAt != null
+    });
+  }
+  return meta;
+}
+
+// Returns a document only when it belongs to `actor`; otherwise null (callers respond 404).
+async function getOwnedDocument(id, actor) {
+  const { data: doc, error } = await from('documents').select('*').eq('id', Number(id)).single();
+  if (error) {
+    if (error.code === 'PGRST116') return null;
+    throw new Error(error.message);
+  }
+  if (!doc || !allowed.has(doc.form_type)) return null;
+  if ((doc.payload || {}).owner !== actor) return null;
+  return doc;
 }
 
 // Rebuilds the dashboard analytics from per-document rows so documents in the Bin are excluded.
@@ -138,13 +162,14 @@ router.get('/', async (req, res) => {
     const rows = await rpc('ffs_list_documents', {
       p_form_types: formTypes, p_q: null, p_form_type: formType || null, p_status: status || null
     });
-    // Flag which documents have been marked paid (stored in payload.paid).
-    const paidQuery = await from('documents').select('id').filter('payload->>paid', 'eq', 'true');
-    const paidIds = new Set((paidQuery.data || []).map((row) => Number(row.id)));
-    const trashed = await trashedDocumentIds();
+    const actor = actorOf(req);
+    const meta = await documentMetaById();
     const list = searchDocuments(rows || [], String(q))
-      .filter((row) => !trashed.has(Number(row.id)))
-      .map((row) => ({ ...row, paid: paidIds.has(Number(row.id)) }));
+      .filter((row) => {
+        const entry = meta.get(Number(row.id));
+        return entry && entry.owner === actor && !entry.trashed;
+      })
+      .map((row) => ({ ...row, paid: meta.get(Number(row.id)).paid }));
     res.json(list);
   } catch (error) { sendError(res, error); }
 });
@@ -158,11 +183,15 @@ router.get('/reports', async (req, res) => {
     if (formType && !allowed.has(formType)) return res.status(400).json({ message: 'Invalid form type.' });
     if (status && !isAllowedStatus(status)) return res.status(400).json({ message: 'Invalid document status.' });
 
-    const trashed = await trashedDocumentIds();
+    const actor = actorOf(req);
+    const meta = await documentMetaById();
     const rows = ((await rpc('ffs_report', {
       p_form_types: formTypes, p_from: from || null, p_to: to || null,
       p_form_type: formType || null, p_status: status || null, p_tz: timeZone
-    })) || []).filter((row) => !trashed.has(Number(row.id)));
+    })) || []).filter((row) => {
+      const entry = meta.get(Number(row.id));
+      return entry && entry.owner === actor && !entry.trashed;
+    });
     const summary = rows.reduce((result, row) => {
       result.document_count += 1;
       result.disbursement_total += Number(row.amount_due || 0);
@@ -178,18 +207,24 @@ router.get('/analytics', async (req, res) => {
     const rows = (await rpc('ffs_report', {
       p_form_types: formTypes, p_from: null, p_to: null, p_form_type: null, p_status: null, p_tz: timeZone
     })) || [];
-    const trashed = await trashedDocumentIds();
-    res.json(buildAnalytics(rows.filter((row) => !trashed.has(Number(row.id)))));
+    const actor = actorOf(req);
+    const meta = await documentMetaById();
+    res.json(buildAnalytics(rows.filter((row) => {
+      const entry = meta.get(Number(row.id));
+      return entry && entry.owner === actor && !entry.trashed;
+    })));
   } catch (error) { sendError(res, error); }
 });
 
 // Lists the documents currently in the Bin (soft deleted), newest first.
 router.get('/bin', async (req, res) => {
   try {
+    const actor = actorOf(req);
     const q = String(req.query.q || '').trim().toLowerCase();
     const { data, error } = await from('documents')
       .select('id, form_type, document_no, entity_name, document_date, status, created_at, updated_at, payload')
       .filter('payload->>deletedAt', 'not.is', null)
+      .filter('payload->>owner', 'eq', actor)
       .order('updated_at', { ascending: false });
     if (error) throw new Error(error.message);
     const rows = (data || [])
@@ -206,34 +241,38 @@ router.get('/bin', async (req, res) => {
 
 router.get('/:id/activity', async (req, res) => {
   try {
+    const doc = await getOwnedDocument(req.params.id, actorOf(req));
+    if (!doc) return res.status(404).json({ message: 'Document not found.' });
     const rows = await rpc('ffs_document_activity', { p_id: Number(req.params.id), p_form_types: formTypes });
     if (rows === null || rows === undefined) return res.status(404).json({ message: 'Document not found.' });
     res.json(rows);
   } catch (error) { sendError(res, error); }
 });
 
-router.patch('/:id/status', async (req, res) => changeDocumentStatus(req.params.id, req.body?.status, actorOf(req), res));
+router.patch('/:id/status', async (req, res) => {
+  try {
+    const doc = await getOwnedDocument(req.params.id, actorOf(req));
+    if (!doc) return res.status(404).json({ message: 'Document not found.' });
+    return changeDocumentStatus(req.params.id, req.body?.status, actorOf(req), res);
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
 
 // Marks a document paid (or unpaid). The flag lives in the document payload, so a "PAID" seal can be
 // shown when it is printed. This works regardless of workflow status.
 router.patch('/:id/paid', async (req, res) => {
   const paid = Boolean(req.body?.paid);
+  const actor = actorOf(req);
   try {
-    const { data: doc, error } = await from('documents')
-      .select('id, form_type, payload')
-      .eq('id', Number(req.params.id))
-      .single();
-    if (error) {
-      if (error.code === 'PGRST116') return res.status(404).json({ message: 'Document not found.' });
-      throw new Error(error.message);
-    }
-    if (!doc || !allowed.has(doc.form_type)) return res.status(404).json({ message: 'Document not found.' });
+    const doc = await getOwnedDocument(req.params.id, actor);
+    if (!doc) return res.status(404).json({ message: 'Document not found.' });
 
     const payload = { ...(doc.payload || {}) };
     if (paid) {
       payload.paid = true;
       payload.paidAt = new Date().toISOString();
-      payload.paidBy = actorOf(req);
+      payload.paidBy = actor;
     } else {
       payload.paid = false;
       delete payload.paidAt;
@@ -246,7 +285,7 @@ router.patch('/:id/paid', async (req, res) => {
     logEvent({
       action: paid ? 'PAID' : 'UNPAID',
       details: paid ? 'Marked the document as paid.' : 'Marked the document as unpaid.',
-      actor: actorOf(req),
+      actor,
       documentId: doc.id
     });
     return res.json({ message: paid ? 'Document marked as paid.' : 'Document marked as unpaid.', paid });
@@ -257,9 +296,9 @@ router.patch('/:id/paid', async (req, res) => {
 
 router.get('/:id', async (req, res) => {
   try {
-    const row = await rpc('ffs_get_document', { p_id: Number(req.params.id), p_form_types: formTypes });
-    if (!row) return res.status(404).json({ message: 'Document not found.' });
-    res.json(row);
+    const doc = await getOwnedDocument(req.params.id, actorOf(req));
+    if (!doc) return res.status(404).json({ message: 'Document not found.' });
+    res.json(doc);
   } catch (error) { sendError(res, error); }
 });
 
@@ -268,9 +307,14 @@ router.post('/', async (req, res) => {
   if (issue) return res.status(400).json({ message: issue });
   try {
     const b = req.body;
+    const actor = actorOf(req);
+    // The document belongs to the signed-in account; clients cannot set ownership or status flags.
+    const payload = { ...(b.payload || {}) };
+    for (const key of serverManagedKeys) delete payload[key];
+    payload.owner = actor;
     const id = await rpc('ffs_create_document', {
       p_form_type: b.formType, p_document_no: b.documentNo || null, p_entity_name: b.entityName,
-      p_document_date: b.documentDate || null, p_payload: b.payload, p_actor: actorOf(req)
+      p_document_date: b.documentDate || null, p_payload: payload, p_actor: actor
     });
     res.status(201).json({ id: Number(id), message: 'Document saved.' });
   } catch (error) { sendError(res, error); }
@@ -281,10 +325,26 @@ router.put('/:id', async (req, res) => {
   if (issue) return res.status(400).json({ message: issue });
   try {
     const b = req.body;
+    const actor = actorOf(req);
+    const doc = await getOwnedDocument(req.params.id, actor);
+    if (!doc) return res.status(404).json({ message: 'Document not found.' });
+    if ((doc.payload || {}).deletedAt) {
+      return res.status(409).json({ message: 'This document is in the Bin. Restore it before editing.' });
+    }
+
+    // Keep server-controlled metadata from the stored document; only form data comes from the client.
+    const payload = { ...(b.payload || {}) };
+    for (const key of serverManagedKeys) delete payload[key];
+    const existing = doc.payload || {};
+    for (const key of ['paid', 'paidAt', 'paidBy']) {
+      if (existing[key] !== undefined) payload[key] = existing[key];
+    }
+    payload.owner = existing.owner || actor;
+
     const outcome = await rpc('ffs_update_document', {
       p_id: Number(req.params.id), p_form_types: formTypes, p_form_type: b.formType,
       p_document_no: b.documentNo || null, p_entity_name: b.entityName,
-      p_document_date: b.documentDate || null, p_payload: b.payload, p_actor: actorOf(req)
+      p_document_date: b.documentDate || null, p_payload: payload, p_actor: actor
     });
     switch (outcome?.result) {
       case 'ok': return res.json({ message: 'Document updated.' });
@@ -298,10 +358,13 @@ router.put('/:id', async (req, res) => {
   } catch (error) { sendError(res, error); }
 });
 
-// Permanently deletes every document in the Bin.
+// Permanently deletes every document in the signed-in account's Bin.
 router.delete('/bin', async (req, res) => {
   try {
-    const { data, error } = await from('documents').select('id, form_type').filter('payload->>deletedAt', 'not.is', null);
+    const actor = actorOf(req);
+    const { data, error } = await from('documents').select('id, form_type')
+      .filter('payload->>deletedAt', 'not.is', null)
+      .filter('payload->>owner', 'eq', actor);
     if (error) throw new Error(error.message);
     const ids = (data || []).filter((doc) => allowed.has(doc.form_type)).map((doc) => doc.id);
     if (!ids.length) return res.json({ message: 'The Bin is already empty.', count: 0 });
@@ -312,7 +375,7 @@ router.delete('/bin', async (req, res) => {
     logEvent({
       action: 'PURGE',
       details: `Emptied the Bin: permanently deleted ${ids.length} document${ids.length === 1 ? '' : 's'}.`,
-      actor: actorOf(req)
+      actor
     });
     return res.json({ message: `Emptied the Bin (${ids.length} document${ids.length === 1 ? '' : 's'} deleted).`, count: ids.length });
   } catch (error) {
@@ -323,33 +386,26 @@ router.delete('/bin', async (req, res) => {
 // Moves a document to the Bin (soft delete). It can be restored later or deleted permanently.
 router.delete('/:id', async (req, res) => {
   try {
-    const id = Number(req.params.id);
-    const { data: doc, error } = await from('documents')
-      .select('id, form_type, document_no, status, payload')
-      .eq('id', id)
-      .single();
-    if (error) {
-      if (error.code === 'PGRST116') return res.status(404).json({ message: 'Document not found.' });
-      throw new Error(error.message);
-    }
-    if (!doc || !allowed.has(doc.form_type)) return res.status(404).json({ message: 'Document not found.' });
+    const actor = actorOf(req);
+    const doc = await getOwnedDocument(req.params.id, actor);
+    if (!doc) return res.status(404).json({ message: 'Document not found.' });
 
     const payload = { ...(doc.payload || {}) };
     if (payload.deletedAt) return res.status(409).json({ message: 'This document is already in the Bin.' });
     payload.deletedAt = new Date().toISOString();
-    payload.deletedBy = actorOf(req);
+    payload.deletedBy = actor;
     payload.deletedFromStatus = doc.status || null;
 
-    const { error: updateError } = await from('documents').update({ payload }).eq('id', id);
+    const { error: updateError } = await from('documents').update({ payload }).eq('id', doc.id);
     if (updateError) throw new Error(updateError.message);
 
     logEvent({
       action: 'DELETE',
       details: `Moved ${doc.form_type}${doc.document_no ? ` ${doc.document_no}` : ''} to the Bin.`,
-      actor: actorOf(req),
-      documentId: id
+      actor,
+      documentId: doc.id
     });
-    return res.json({ message: 'Document moved to the Bin.', id });
+    return res.json({ message: 'Document moved to the Bin.', id: doc.id });
   } catch (error) {
     return sendError(res, error);
   }
@@ -358,16 +414,9 @@ router.delete('/:id', async (req, res) => {
 // Restores a document from the Bin.
 router.patch('/:id/restore', async (req, res) => {
   try {
-    const id = Number(req.params.id);
-    const { data: doc, error } = await from('documents')
-      .select('id, form_type, document_no, payload')
-      .eq('id', id)
-      .single();
-    if (error) {
-      if (error.code === 'PGRST116') return res.status(404).json({ message: 'Document not found.' });
-      throw new Error(error.message);
-    }
-    if (!doc || !allowed.has(doc.form_type)) return res.status(404).json({ message: 'Document not found.' });
+    const actor = actorOf(req);
+    const doc = await getOwnedDocument(req.params.id, actor);
+    if (!doc) return res.status(404).json({ message: 'Document not found.' });
 
     const payload = { ...(doc.payload || {}) };
     if (!payload.deletedAt) return res.status(409).json({ message: 'This document is not in the Bin.' });
@@ -375,16 +424,16 @@ router.patch('/:id/restore', async (req, res) => {
     delete payload.deletedBy;
     delete payload.deletedFromStatus;
 
-    const { error: updateError } = await from('documents').update({ payload }).eq('id', id);
+    const { error: updateError } = await from('documents').update({ payload }).eq('id', doc.id);
     if (updateError) throw new Error(updateError.message);
 
     logEvent({
       action: 'RESTORE',
       details: `Restored ${doc.form_type}${doc.document_no ? ` ${doc.document_no}` : ''} from the Bin.`,
-      actor: actorOf(req),
-      documentId: id
+      actor,
+      documentId: doc.id
     });
-    return res.json({ message: 'Document restored from the Bin.', id });
+    return res.json({ message: 'Document restored from the Bin.', id: doc.id });
   } catch (error) {
     return sendError(res, error);
   }
@@ -393,29 +442,22 @@ router.patch('/:id/restore', async (req, res) => {
 // Permanently deletes one document. Only documents already in the Bin can be purged.
 router.delete('/:id/permanent', async (req, res) => {
   try {
-    const id = Number(req.params.id);
-    const { data: doc, error } = await from('documents')
-      .select('id, form_type, document_no, entity_name, payload')
-      .eq('id', id)
-      .single();
-    if (error) {
-      if (error.code === 'PGRST116') return res.status(404).json({ message: 'Document not found.' });
-      throw new Error(error.message);
-    }
-    if (!doc || !allowed.has(doc.form_type)) return res.status(404).json({ message: 'Document not found.' });
+    const actor = actorOf(req);
+    const doc = await getOwnedDocument(req.params.id, actor);
+    if (!doc) return res.status(404).json({ message: 'Document not found.' });
     if (!(doc.payload || {}).deletedAt) {
       return res.status(409).json({ message: 'Move the document to the Bin before deleting it permanently.' });
     }
 
-    const { error: deleteError } = await from('documents').delete().eq('id', id);
+    const { error: deleteError } = await from('documents').delete().eq('id', doc.id);
     if (deleteError) throw new Error(deleteError.message);
 
     logEvent({
       action: 'PURGE',
       details: `Permanently deleted ${doc.form_type}${doc.document_no ? ` ${doc.document_no}` : ''}${doc.entity_name ? ` (${doc.entity_name})` : ''} from the Bin.`,
-      actor: actorOf(req)
+      actor
     });
-    return res.json({ message: 'Document permanently deleted.', id });
+    return res.json({ message: 'Document permanently deleted.', id: doc.id });
   } catch (error) {
     return sendError(res, error);
   }

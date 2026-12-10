@@ -1092,7 +1092,6 @@ async function loadActivity(reset=true) {
   const params = new URLSearchParams({
     limit: String(ACTIVITY_PAGE_SIZE),
     offset: String(reset ? 0 : activityOffset),
-    actor: $('#activityActor')?.value.trim() || '',
     action: $('#activityAction')?.value || '',
     from: $('#activityFrom')?.value || '',
     to: $('#activityTo')?.value || ''
@@ -1365,8 +1364,6 @@ $('#runReport').onclick=loadReport;
 $('#exportReport').onclick=exportReportCsv;
 $('#closeHistory').onclick=()=>$('#historyDialog').close();
 $('#refreshActivity').onclick=()=>loadActivity(true);
-let activityActorTimer;
-$('#activityActor').addEventListener('input',()=>{clearTimeout(activityActorTimer);activityActorTimer=setTimeout(()=>loadActivity(true),300);});
 $('#activityAction').addEventListener('change',()=>loadActivity(true));
 $('#activityFrom').addEventListener('change',()=>loadActivity(true));
 $('#activityTo').addEventListener('change',()=>loadActivity(true));

@@ -136,8 +136,12 @@ The dashboard's database status and the Vercel logs (Deployments → latest → 
 
 ## Included features
 - Analytics dashboard, document list with search and filters, and filterable reports with CSV export.
-- System-wide **Activity Log** (sidebar → Activity Log): sign-ins, failed sign-ins, sign-outs, registrations
-  and every document create/update/status/archive/restore, filterable by user, action and date.
+- **Per-account records**: each account only sees the documents it created. Saved Documents, reports, the
+  dashboard and the Bin are all scoped to the signed-in user, so a new account starts empty. Sample records
+  from `npm run seed-demo` belong to the `demo` account.
+- **Per-account Activity Log** (sidebar → Activity Log): sign-ins, failed sign-ins, sign-outs, registrations
+  and every document create/update/status/archive/restore, filterable by action and date. Each account only
+  sees its own activity.
 - Create, save, edit drafts; Draft → For Review → Approved → Completed workflow; archive and restore.
 - Document history for creates, edits and status changes.
 - Server-side checks: non-negative amounts, two-decimal precision, voucher totals, ledger balances,

@@ -1,6 +1,7 @@
-// System-wide activity log. The activity_logs table already stores document actions written by the
+// Per-account activity log. The activity_logs table already stores document actions written by the
 // SQL functions (CREATE / UPDATE / STATUS / ARCHIVE / RESTORE); here we also record account events
 // (sign in, sign out, registration) and expose a paginated, filterable list to the web app.
+// Each caller only ever sees the entries for their own account.
 const { from } = require('./config/database');
 
 // Writes one entry. Never throws: a logging failure must not break the action being logged.
@@ -26,7 +27,7 @@ async function listActivity({ limit = 50, offset = 0, actor = '', action = '', f
     .order('created_at', { ascending: false })
     .order('id', { ascending: false });
 
-  if (actor) query = query.ilike('actor', `%${actor}%`);
+  if (actor) query = query.eq('actor', actor);
   if (action) query = query.eq('action', action);
   if (fromDate) query = query.gte('created_at', `${fromDate}T00:00:00`);
   if (toDate) query = query.lte('created_at', `${toDate}T23:59:59.999`);
