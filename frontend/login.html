@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sign in · Financial Forms Management</title>
+    <link rel="stylesheet" href="/css/login.css" />
+  </head>
+  <body>
+    <main class="login-card">
+      <img class="login-logo" src="/images/logo.png" alt="Financial Forms System logo" />
+      <h1>FINCORE</h1>
+      <p class="login-sub">Management System</p>
+
+      <form id="loginForm" novalidate>
+        <label for="username">Username</label>
+        <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
+
+        <label for="password">Password</label>
+        <div class="password-row">
+          <input id="password" name="password" type="password" autocomplete="current-password" required />
+          <button type="button" id="togglePassword" class="ghost" aria-label="Show password" aria-pressed="false">Show</button>
+        </div>
+
+        <p id="loginError" class="login-error" role="alert" aria-live="assertive" hidden></p>
+
+        <button id="loginBtn" class="login-submit" type="submit">Sign in</button>
+      </form>
+
+      <form id="registerForm" novalidate hidden>
+        <label for="regFullName">Full name</label>
+        <input id="regFullName" name="fullName" type="text" autocomplete="name" required />
+
+        <label for="regUsername">Username</label>
+        <input id="regUsername" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+        <small class="login-hint">3–50 characters: letters, numbers, dot, dash or underscore.</small>
+
+        <label for="regPassword">Password</label>
+        <div class="password-row">
+          <input id="regPassword" name="password" type="password" autocomplete="new-password" required />
+          <button type="button" id="toggleRegPassword" class="ghost" aria-label="Show password" aria-pressed="false">Show</button>
+        </div>
+        <small class="login-hint">At least 8 characters.</small>
+
+        <label for="regConfirm">Confirm password</label>
+        <input id="regConfirm" name="confirm" type="password" autocomplete="new-password" required />
+
+        <p id="registerError" class="login-error" role="alert" aria-live="assertive" hidden></p>
+
+        <button id="registerBtn" class="login-submit" type="submit">Create account</button>
+      </form>
+
+      <p class="login-foot">
+        <span id="toRegister">Need an account? <a href="/register">Create one</a></span>
+        <span id="toLogin" hidden>Already have an account? <a href="/login">Sign in</a></span>
+      </p>
+    </main>
+
+    <script>
+      const loginForm = document.getElementById('loginForm');
+      const registerForm = document.getElementById('registerForm');
+      const loginError = document.getElementById('loginError');
+      const registerError = document.getElementById('registerError');
+      const loginBtn = document.getElementById('loginBtn');
+      const registerBtn = document.getElementById('registerBtn');
+      const toRegister = document.getElementById('toRegister');
+      const toLogin = document.getElementById('toLogin');
+
+      function show(el, message) { el.textContent = message; el.hidden = !message; }
+
+      function togglePassword(input, button, event) {
+        const showIt = input.type === 'password';
+        input.type = showIt ? 'text' : 'password';
+        event.currentTarget.textContent = showIt ? 'Hide' : 'Show';
+        event.currentTarget.setAttribute('aria-pressed', String(showIt));
+        event.currentTarget.setAttribute('aria-label', showIt ? 'Hide password' : 'Show password');
+      }
+      document.getElementById('togglePassword').addEventListener('click', (e) =>
+        togglePassword(document.getElementById('password'), e.currentTarget, e));
+      document.getElementById('toggleRegPassword').addEventListener('click', (e) =>
+        togglePassword(document.getElementById('regPassword'), e.currentTarget, e));
+
+      function showRegister() {
+        loginForm.hidden = true; registerForm.hidden = false;
+        toRegister.hidden = true; toLogin.hidden = false;
+        show(loginError, ''); show(registerError, '');
+        document.getElementById('regFullName').focus();
+      }
+      function showLogin() {
+        registerForm.hidden = true; loginForm.hidden = false;
+        toLogin.hidden = true; toRegister.hidden = false;
+        show(loginError, ''); show(registerError, '');
+        document.getElementById('username').focus();
+      }
+      toRegister.querySelector('a').addEventListener('click', (e) => { e.preventDefault(); history.pushState({}, '', '/register'); showRegister(); });
+      toLogin.querySelector('a').addEventListener('click', (e) => { e.preventDefault(); history.pushState({}, '', '/login'); showLogin(); });
+
+      // Already signed in? Go straight to the app.
+      fetch('/api/me', { cache: 'no-store' })
+        .then((response) => { if (response.ok) location.replace('/'); })
+        .catch(() => {});
+
+      loginForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        show(loginError, '');
+        const username = loginForm.username.value.trim();
+        const password = loginForm.password.value;
+        if (!username || !password) return show(loginError, 'Enter your username and password.');
+
+        loginBtn.disabled = true;
+        loginBtn.textContent = 'Signing in…';
+        try {
+          const response = await fetch('/api/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+          });
+          const data = await response.json().catch(() => ({}));
+          if (response.ok) return location.replace('/');
+          loginForm.password.value = '';
+          loginForm.password.focus();
+          show(loginError, data.message || 'Could not sign in. Please try again.');
+        } catch {
+          show(loginError, 'Could not reach the server. Check your connection and try again.');
+        }
+        loginBtn.disabled = false;
+        loginBtn.textContent = 'Sign in';
+      });
+
+      registerForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        show(registerError, '');
+        const fullName = registerForm.fullName.value.trim();
+        const username = registerForm.username.value.trim();
+        const password = registerForm.password.value;
+        const confirm = registerForm.confirm.value;
+        if (!fullName) return show(registerError, 'Enter your full name.');
+        if (!/^[A-Za-z0-9._-]{3,50}$/.test(username)) return show(registerError, 'Username must be 3-50 characters: letters, numbers, dot, dash or underscore.');
+        if (password.length < 8) return show(registerError, 'Password must be at least 8 characters.');
+        if (password !== confirm) return show(registerError, 'Those passwords did not match.');
+
+        registerBtn.disabled = true;
+        registerBtn.textContent = 'Creating account…';
+        try {
+          const response = await fetch('/api/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fullName, username, password })
+          });
+          const data = await response.json().catch(() => ({}));
+          if (response.ok) return location.replace('/');
+          show(registerError, data.message || 'Could not create the account. Please try again.');
+        } catch {
+          show(registerError, 'Could not reach the server. Check your connection and try again.');
+        }
+        registerBtn.disabled = false;
+        registerBtn.textContent = 'Create account';
+      });
+
+      if (location.pathname === '/register') showRegister();
+    </script>
+  </body>
+</html>
