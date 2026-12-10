@@ -156,3 +156,5 @@ The dashboard's database status and the Vercel logs (Deployments → latest → 
 - Locking an account after wrong passwords protects against guessing, but it also means someone who keeps typing a real username wrongly can lock that person out for 15 minutes.
 - Archiving keeps a document (status Archived); deleting sends it to the Bin. Only "Delete forever" or "Empty Bin"
   removes rows permanently, and that cannot be undone.
+#   F i n C o r e  
+ 
