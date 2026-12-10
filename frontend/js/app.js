@@ -58,10 +58,10 @@ function animateButtonClick(event) {
  },{once:true});
 }
 function showView(name) {
-  ['dashboard','documents','reports','activity','editor'].forEach(v => $(`#${v}View`).classList.toggle('hidden', v !== name));
+  ['dashboard','documents','reports','activity','bin','editor'].forEach(v => $(`#${v}View`).classList.toggle('hidden', v !== name));
   $('#pageTitle').textContent = name === 'editor' ? (editingId ? 'Edit document' : 'New document')
     : name === 'documents' ? 'Saved Documents' : name === 'reports' ? 'Reports'
-    : name === 'activity' ? 'Activity Log' : 'Dashboard';
+    : name === 'activity' ? 'Activity Log' : name === 'bin' ? 'Bin' : 'Dashboard';
   document.querySelectorAll('.sidebar nav a').forEach(a => {
     const active = name === 'editor' ? a.dataset.form === currentForm : a.dataset.view === name;
     a.classList.toggle('active', active);
@@ -74,12 +74,13 @@ function routeFromHash() {
   renderForm(form.type);showView('editor');bindRows();
   return;
  }
- const view=['dashboard','documents','reports','activity'].includes(route)?route:'dashboard';
+ const view=['dashboard','documents','reports','activity','bin'].includes(route)?route:'dashboard';
  showView(view);
  if(view==='documents')loadDocuments();
  if(view==='dashboard')loadDashboard();
  if(view==='reports')loadReport();
  if(view==='activity')loadActivity(true);
+ if(view==='bin')loadBin();
 }
 function field(label, key, value='', type='text') {
   return `<label>${label}<input data-key="${key}" type="${type}" value="${escapeHtml(value ?? '')}"></label>`;
@@ -870,6 +871,74 @@ async function toggleDocumentPaid(id, paid, control) {
     if (control) control.disabled = false;
   }
 }
+async function deleteDocument(id) {
+  if (!confirm('Move this document to the Bin? You can restore it later.')) return;
+  try {
+    const response = await fetch(`${API}/${id}`, { method: 'DELETE' });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || 'Unable to delete the document.');
+    toast(result.message);
+    await loadDocuments();
+    loadDashboard();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+async function loadBin() {
+  const q = $('#binSearch')?.value || '';
+  try {
+    const response = await fetch(`${API}/bin?q=${encodeURIComponent(q)}`);
+    const rows = await response.json();
+    if (!response.ok) throw new Error(rows.message || 'Unable to load the Bin.');
+    const html = rows.length ? rows.map(d => {
+      return `<div class="doc-row"><div class="doc-details"><strong>${escapeHtml(d.entity_name||'Untitled')}</strong><small>${escapeHtml(labels[d.form_type]||d.form_type)} · ${escapeHtml(d.document_no||'No document number')} · ${escapeHtml(d.document_date||'No date')}</small><span class="document-status" data-status="${escapeHtml(d.status)}">${escapeHtml(d.status)}</span>${d.paid?'<span class="paid-badge">PAID</span>':''}<small class="bin-meta">Deleted ${escapeHtml(formatDateTime(d.deletedAt))}${d.deletedBy?` by ${escapeHtml(d.deletedBy)}`:''}</small></div><div class="doc-actions"><button class="secondary" data-restore="${d.id}">Restore</button><button class="secondary doc-delete" data-purge="${d.id}">Delete forever</button></div></div>`;
+    }).join('') : '<div class="empty">The Bin is empty.</div>';
+    $('#binList').innerHTML = html;
+    document.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>restoreDocument(b.dataset.restore));
+    document.querySelectorAll('[data-purge]').forEach(b=>b.onclick=()=>purgeDocument(b.dataset.purge));
+    $('#binMessage').textContent = rows.length ? `${rows.length} document${rows.length===1?'':'s'} in the Bin.` : '';
+  } catch (error) {
+    $('#binList').innerHTML = `<div class="empty">${escapeHtml(error.message)}</div>`;
+  }
+}
+async function restoreDocument(id) {
+  try {
+    const response = await fetch(`${API}/${id}/restore`, { method: 'PATCH' });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || 'Unable to restore the document.');
+    toast(result.message);
+    await loadBin();
+    loadDashboard();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+async function purgeDocument(id) {
+  if (!confirm('Permanently delete this document? This cannot be undone.')) return;
+  try {
+    const response = await fetch(`${API}/${id}/permanent`, { method: 'DELETE' });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || 'Unable to delete the document.');
+    toast(result.message);
+    await loadBin();
+    loadDashboard();
+  } catch (error) {
+    toast(error.message);
+  }
+}
+async function emptyBin() {
+  if (!confirm('Permanently delete every document in the Bin? This cannot be undone.')) return;
+  try {
+    const response = await fetch(`${API}/bin`, { method: 'DELETE' });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || 'Unable to empty the Bin.');
+    toast(result.message);
+    await loadBin();
+    loadDashboard();
+  } catch (error) {
+    toast(error.message);
+  }
+}
 async function loadDocuments() {
  const q=$('#searchDocs')?.value||'', formType=$('#filterType')?.value||'', status=$('#statusFilter')?.value||'';
  try{
@@ -880,13 +949,14 @@ async function loadDocuments() {
    const next=[d.status,...(statusTransitions[d.status]||[])];
    const statusOptions=next.map(value=>`<option value="${escapeHtml(value)}" ${value===d.status?'selected':''}>${escapeHtml(value)}</option>`).join('');
    const editButton=d.status==='Draft'?`<button class="secondary" data-edit="${d.id}">Edit</button>`:'';
-   return `<div class="doc-row"><div class="doc-details"><strong>${escapeHtml(d.entity_name||'Untitled')}</strong><small>${escapeHtml(labels[d.form_type]||d.form_type)} · ${escapeHtml(d.document_no||'No document number')} · ${escapeHtml(d.document_date||'No date')}</small><span class="document-status" data-status="${escapeHtml(d.status)}">${escapeHtml(d.status)}</span>${d.paid?'<span class="paid-badge">PAID</span>':''}</div><div class="doc-actions">${editButton}<button class="secondary paid-toggle${d.paid?' is-paid':''}" data-paid="${d.id}" data-paid-state="${d.paid?'1':'0'}">${d.paid?'Paid ✓':'Mark paid'}</button><button class="secondary" data-print="${d.id}">Print</button><button class="secondary" data-history="${d.id}" data-entity="${escapeHtml(d.entity_name||'Untitled')}">History</button><select data-status-select="${d.id}" data-current-status="${escapeHtml(d.status)}" aria-label="Change status for ${escapeHtml(d.entity_name||'document')}">${statusOptions}</select></div></div>`;
+   return `<div class="doc-row"><div class="doc-details"><strong>${escapeHtml(d.entity_name||'Untitled')}</strong><small>${escapeHtml(labels[d.form_type]||d.form_type)} · ${escapeHtml(d.document_no||'No document number')} · ${escapeHtml(d.document_date||'No date')}</small><span class="document-status" data-status="${escapeHtml(d.status)}">${escapeHtml(d.status)}</span>${d.paid?'<span class="paid-badge">PAID</span>':''}</div><div class="doc-actions">${editButton}<button class="secondary paid-toggle${d.paid?' is-paid':''}" data-paid="${d.id}" data-paid-state="${d.paid?'1':'0'}">${d.paid?'Paid ✓':'Mark paid'}</button><button class="secondary" data-print="${d.id}">Print</button><button class="secondary" data-history="${d.id}" data-entity="${escapeHtml(d.entity_name||'Untitled')}">History</button><button class="secondary doc-delete" data-delete="${d.id}">Delete</button><select data-status-select="${d.id}" data-current-status="${escapeHtml(d.status)}" aria-label="Change status for ${escapeHtml(d.entity_name||'document')}">${statusOptions}</select></div></div>`;
   }).join(''):'<div class="empty">No matching documents found.</div>';
   $('#allDocuments').innerHTML=html;
   document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editDocument(b.dataset.edit));
   document.querySelectorAll('[data-print]').forEach(b=>b.onclick=()=>editDocument(b.dataset.print,true));
   document.querySelectorAll('[data-paid]').forEach(b=>b.onclick=()=>toggleDocumentPaid(b.dataset.paid,b.dataset.paidState!=='1',b));
   document.querySelectorAll('[data-history]').forEach(b=>b.onclick=()=>showHistory(b.dataset.history,b.dataset.entity));
+  document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>deleteDocument(b.dataset.delete));
   document.querySelectorAll('[data-status-select]').forEach(select=>{
    select.onchange=()=>updateDocumentStatus(select.dataset.statusSelect,select.value,select);
   });
@@ -996,7 +1066,7 @@ let activityOffset = 0;
 const ACTIVITY_PAGE_SIZE = 100;
 const activityLabels = {
   'SIGN IN':'Signed in','SIGN IN FAILED':'Failed sign-in','SIGN OUT':'Signed out','REGISTER':'Registered account',
-  CREATE:'Created document',UPDATE:'Updated document',STATUS:'Changed status',ARCHIVE:'Archived document',RESTORE:'Restored document',PAID:'Marked as paid',UNPAID:'Marked as unpaid'
+  CREATE:'Created document',UPDATE:'Updated document',STATUS:'Changed status',ARCHIVE:'Archived document',RESTORE:'Restored document',PAID:'Marked as paid',UNPAID:'Marked as unpaid',DELETE:'Moved to Bin',PURGE:'Permanently deleted'
 };
 function activityLabel(action) { return activityLabels[action] || action; }
 function renderActivityEntry(entry) {
@@ -1301,4 +1371,8 @@ $('#activityAction').addEventListener('change',()=>loadActivity(true));
 $('#activityFrom').addEventListener('change',()=>loadActivity(true));
 $('#activityTo').addEventListener('change',()=>loadActivity(true));
 $('#activityMore').onclick=()=>loadActivity(false);
+$('#emptyBin').onclick=emptyBin;
+$('#refreshBin').onclick=()=>loadBin();
+let binSearchTimer;
+$('#binSearch').addEventListener('input',()=>{clearTimeout(binSearchTimer);binSearchTimer=setTimeout(loadBin,300);});
 routeFromHash();

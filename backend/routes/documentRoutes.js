@@ -41,6 +41,63 @@ function isValidDate(value) {
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 }
 
+// Ids of documents currently in the Bin (soft deleted: payload.deletedAt is set).
+async function trashedDocumentIds() {
+  const { data, error } = await from('documents').select('id').filter('payload->>deletedAt', 'not.is', null);
+  if (error) throw new Error(error.message);
+  return new Set((data || []).map((row) => Number(row.id)));
+}
+
+// Rebuilds the dashboard analytics from per-document rows so documents in the Bin are excluded.
+function buildAnalytics(rows) {
+  const summary = {
+    total_documents: 0, ledger_count: 0, voucher_count: 0, other_form_count: 0,
+    draft_count: 0, for_review_count: 0, approved_count: 0, completed_count: 0, archived_count: 0,
+    disbursement_total: 0, ledger_debit_total: 0
+  };
+  const year = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric' }).format(new Date());
+  const months = new Map();
+  for (const row of rows) {
+    summary.total_documents += 1;
+    if (row.form_type === 'subsidiary-ledger') summary.ledger_count += 1;
+    else if (row.form_type === 'disbursement-voucher') summary.voucher_count += 1;
+    else summary.other_form_count += 1;
+    if (row.status === 'Draft') summary.draft_count += 1;
+    else if (row.status === 'For Review') summary.for_review_count += 1;
+    else if (row.status === 'Approved') summary.approved_count += 1;
+    else if (row.status === 'Completed') summary.completed_count += 1;
+    else if (row.status === 'Archived') summary.archived_count += 1;
+
+    const dvAmount = Number(row.amount_due || 0);
+    const ledgerDebit = Number(row.ledger_debit || 0);
+    summary.disbursement_total += dvAmount;
+    summary.ledger_debit_total += ledgerDebit;
+
+    const reportDate = row.report_date ? String(row.report_date) : '';
+    if (reportDate.startsWith(`${year}-`)) {
+      const month = reportDate.slice(0, 7);
+      if (!months.has(month)) {
+        months.set(month, { month, document_count: 0, ledger_count: 0, voucher_count: 0, voucher_amount_due: 0, ledger_debit_total: 0 });
+      }
+      const entry = months.get(month);
+      entry.document_count += 1;
+      if (row.form_type === 'subsidiary-ledger') entry.ledger_count += 1;
+      if (row.form_type === 'disbursement-voucher') { entry.voucher_count += 1; entry.voucher_amount_due += dvAmount; }
+      entry.ledger_debit_total += ledgerDebit;
+    }
+  }
+  summary.disbursement_total = Number(summary.disbursement_total.toFixed(2));
+  summary.ledger_debit_total = Number(summary.ledger_debit_total.toFixed(2));
+  const monthly = [...months.values()]
+    .sort((a, b) => a.month.localeCompare(b.month))
+    .map((m) => ({
+      ...m,
+      voucher_amount_due: Number(m.voucher_amount_due.toFixed(2)),
+      ledger_debit_total: Number(m.ledger_debit_total.toFixed(2))
+    }));
+  return { summary, monthly };
+}
+
 function validateRequestBody(body) {
   if (!body || !allowed.has(body.formType)) return 'Invalid form type.';
   if (body.documentDate && !isValidDate(body.documentDate)) return 'Document date must be a valid calendar date.';
@@ -84,7 +141,10 @@ router.get('/', async (req, res) => {
     // Flag which documents have been marked paid (stored in payload.paid).
     const paidQuery = await from('documents').select('id').filter('payload->>paid', 'eq', 'true');
     const paidIds = new Set((paidQuery.data || []).map((row) => Number(row.id)));
-    const list = searchDocuments(rows || [], String(q)).map((row) => ({ ...row, paid: paidIds.has(Number(row.id)) }));
+    const trashed = await trashedDocumentIds();
+    const list = searchDocuments(rows || [], String(q))
+      .filter((row) => !trashed.has(Number(row.id)))
+      .map((row) => ({ ...row, paid: paidIds.has(Number(row.id)) }));
     res.json(list);
   } catch (error) { sendError(res, error); }
 });
@@ -98,10 +158,11 @@ router.get('/reports', async (req, res) => {
     if (formType && !allowed.has(formType)) return res.status(400).json({ message: 'Invalid form type.' });
     if (status && !isAllowedStatus(status)) return res.status(400).json({ message: 'Invalid document status.' });
 
-    const rows = (await rpc('ffs_report', {
+    const trashed = await trashedDocumentIds();
+    const rows = ((await rpc('ffs_report', {
       p_form_types: formTypes, p_from: from || null, p_to: to || null,
       p_form_type: formType || null, p_status: status || null, p_tz: timeZone
-    })) || [];
+    })) || []).filter((row) => !trashed.has(Number(row.id)));
     const summary = rows.reduce((result, row) => {
       result.document_count += 1;
       result.disbursement_total += Number(row.amount_due || 0);
@@ -114,8 +175,32 @@ router.get('/reports', async (req, res) => {
 
 router.get('/analytics', async (req, res) => {
   try {
-    const data = await rpc('ffs_analytics', { p_form_types: formTypes, p_tz: timeZone });
-    res.json({ summary: data?.summary || {}, monthly: data?.monthly || [] });
+    const rows = (await rpc('ffs_report', {
+      p_form_types: formTypes, p_from: null, p_to: null, p_form_type: null, p_status: null, p_tz: timeZone
+    })) || [];
+    const trashed = await trashedDocumentIds();
+    res.json(buildAnalytics(rows.filter((row) => !trashed.has(Number(row.id)))));
+  } catch (error) { sendError(res, error); }
+});
+
+// Lists the documents currently in the Bin (soft deleted), newest first.
+router.get('/bin', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const { data, error } = await from('documents')
+      .select('id, form_type, document_no, entity_name, document_date, status, created_at, updated_at, payload')
+      .filter('payload->>deletedAt', 'not.is', null)
+      .order('updated_at', { ascending: false });
+    if (error) throw new Error(error.message);
+    const rows = (data || [])
+      .filter((doc) => allowed.has(doc.form_type))
+      .filter((doc) => !q || [doc.document_no, doc.entity_name, doc.form_type].some((value) => String(value || '').toLowerCase().includes(q)))
+      .map((doc) => ({
+        id: doc.id, form_type: doc.form_type, document_no: doc.document_no, entity_name: doc.entity_name,
+        document_date: doc.document_date, status: doc.status, created_at: doc.created_at, updated_at: doc.updated_at,
+        deletedAt: doc.payload?.deletedAt || null, deletedBy: doc.payload?.deletedBy || null, paid: Boolean(doc.payload?.paid)
+      }));
+    res.json(rows);
   } catch (error) { sendError(res, error); }
 });
 
@@ -213,6 +298,127 @@ router.put('/:id', async (req, res) => {
   } catch (error) { sendError(res, error); }
 });
 
-router.delete('/:id', async (req, res) => changeDocumentStatus(req.params.id, 'Archived', actorOf(req), res));
+// Permanently deletes every document in the Bin.
+router.delete('/bin', async (req, res) => {
+  try {
+    const { data, error } = await from('documents').select('id, form_type').filter('payload->>deletedAt', 'not.is', null);
+    if (error) throw new Error(error.message);
+    const ids = (data || []).filter((doc) => allowed.has(doc.form_type)).map((doc) => doc.id);
+    if (!ids.length) return res.json({ message: 'The Bin is already empty.', count: 0 });
+
+    const { error: deleteError } = await from('documents').delete().in('id', ids);
+    if (deleteError) throw new Error(deleteError.message);
+
+    logEvent({
+      action: 'PURGE',
+      details: `Emptied the Bin: permanently deleted ${ids.length} document${ids.length === 1 ? '' : 's'}.`,
+      actor: actorOf(req)
+    });
+    return res.json({ message: `Emptied the Bin (${ids.length} document${ids.length === 1 ? '' : 's'} deleted).`, count: ids.length });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
+
+// Moves a document to the Bin (soft delete). It can be restored later or deleted permanently.
+router.delete('/:id', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { data: doc, error } = await from('documents')
+      .select('id, form_type, document_no, status, payload')
+      .eq('id', id)
+      .single();
+    if (error) {
+      if (error.code === 'PGRST116') return res.status(404).json({ message: 'Document not found.' });
+      throw new Error(error.message);
+    }
+    if (!doc || !allowed.has(doc.form_type)) return res.status(404).json({ message: 'Document not found.' });
+
+    const payload = { ...(doc.payload || {}) };
+    if (payload.deletedAt) return res.status(409).json({ message: 'This document is already in the Bin.' });
+    payload.deletedAt = new Date().toISOString();
+    payload.deletedBy = actorOf(req);
+    payload.deletedFromStatus = doc.status || null;
+
+    const { error: updateError } = await from('documents').update({ payload }).eq('id', id);
+    if (updateError) throw new Error(updateError.message);
+
+    logEvent({
+      action: 'DELETE',
+      details: `Moved ${doc.form_type}${doc.document_no ? ` ${doc.document_no}` : ''} to the Bin.`,
+      actor: actorOf(req),
+      documentId: id
+    });
+    return res.json({ message: 'Document moved to the Bin.', id });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
+
+// Restores a document from the Bin.
+router.patch('/:id/restore', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { data: doc, error } = await from('documents')
+      .select('id, form_type, document_no, payload')
+      .eq('id', id)
+      .single();
+    if (error) {
+      if (error.code === 'PGRST116') return res.status(404).json({ message: 'Document not found.' });
+      throw new Error(error.message);
+    }
+    if (!doc || !allowed.has(doc.form_type)) return res.status(404).json({ message: 'Document not found.' });
+
+    const payload = { ...(doc.payload || {}) };
+    if (!payload.deletedAt) return res.status(409).json({ message: 'This document is not in the Bin.' });
+    delete payload.deletedAt;
+    delete payload.deletedBy;
+    delete payload.deletedFromStatus;
+
+    const { error: updateError } = await from('documents').update({ payload }).eq('id', id);
+    if (updateError) throw new Error(updateError.message);
+
+    logEvent({
+      action: 'RESTORE',
+      details: `Restored ${doc.form_type}${doc.document_no ? ` ${doc.document_no}` : ''} from the Bin.`,
+      actor: actorOf(req),
+      documentId: id
+    });
+    return res.json({ message: 'Document restored from the Bin.', id });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
+
+// Permanently deletes one document. Only documents already in the Bin can be purged.
+router.delete('/:id/permanent', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { data: doc, error } = await from('documents')
+      .select('id, form_type, document_no, entity_name, payload')
+      .eq('id', id)
+      .single();
+    if (error) {
+      if (error.code === 'PGRST116') return res.status(404).json({ message: 'Document not found.' });
+      throw new Error(error.message);
+    }
+    if (!doc || !allowed.has(doc.form_type)) return res.status(404).json({ message: 'Document not found.' });
+    if (!(doc.payload || {}).deletedAt) {
+      return res.status(409).json({ message: 'Move the document to the Bin before deleting it permanently.' });
+    }
+
+    const { error: deleteError } = await from('documents').delete().eq('id', id);
+    if (deleteError) throw new Error(deleteError.message);
+
+    logEvent({
+      action: 'PURGE',
+      details: `Permanently deleted ${doc.form_type}${doc.document_no ? ` ${doc.document_no}` : ''}${doc.entity_name ? ` (${doc.entity_name})` : ''} from the Bin.`,
+      actor: actorOf(req)
+    });
+    return res.json({ message: 'Document permanently deleted.', id });
+  } catch (error) {
+    return sendError(res, error);
+  }
+});
 
 module.exports = router;

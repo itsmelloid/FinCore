@@ -145,10 +145,14 @@ The dashboard's database status and the Vercel logs (Deployments → latest → 
 - Print and Save as PDF with paper sizes (A0–A6, Letter, Legal, Tabloid, Executive) and orientation.
 - **PAID seal**: mark a document as paid from the editor toolbar or the document list, and a red "PAID" stamp
   is shown on the form and on every printed copy / PDF. Mark it unpaid to remove the seal.
+- **Bin (trash)**: delete a document to move it to the Bin (`#bin`). Bin items are hidden from Saved Documents,
+  reports and the dashboard; restore them, delete them individually, or empty the whole Bin permanently.
+  Delete/restore/purge actions are recorded in the Activity Log.
 
 ## Still to be aware of
 - The layouts follow the supplied screenshots as closely as practical; compare them with your instructor's
   originals before submission.
 - Approvals are not role-based: anyone with a sign-in can approve. Add per-user roles before using this as a real approval system.
 - Locking an account after wrong passwords protects against guessing, but it also means someone who keeps typing a real username wrongly can lock that person out for 15 minutes.
-- Archived documents are kept, never permanently deleted.
+- Archiving keeps a document (status Archived); deleting sends it to the Bin. Only "Delete forever" or "Empty Bin"
+  removes rows permanently, and that cannot be undone.

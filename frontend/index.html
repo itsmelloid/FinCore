@@ -43,6 +43,11 @@
           ><span class="nav-link-label">Activity Log</span
           ><span class="nav-chevron" aria-hidden="true">›</span></a
         >
+        <a href="#bin" data-view="bin"
+          ><span class="nav-icon" aria-hidden="true">⌫</span
+          ><span class="nav-link-label">Bin</span
+          ><span class="nav-chevron" aria-hidden="true">›</span></a
+        >
         <p class="nav-label">ACCOUNTING FORMS</p>
         <a href="#purchase-order" data-form="purchase-order"
           ><span class="nav-icon" aria-hidden="true">＋</span
@@ -410,6 +415,8 @@
             <option value="RESTORE">Restore</option>
             <option value="PAID">Mark as paid</option>
             <option value="UNPAID">Mark as unpaid</option>
+            <option value="DELETE">Moved to Bin</option>
+            <option value="PURGE">Permanently deleted</option>
           </select>
           <label>From <input id="activityFrom" type="date" /></label>
           <label>To <input id="activityTo" type="date" /></label>
@@ -420,6 +427,23 @@
         </div>
         <div class="activity-more">
           <button class="secondary" id="activityMore" type="button" hidden>Load more</button>
+        </div>
+      </section>
+      <section id="binView" class="view hidden">
+        <div class="section-head">
+          <div>
+            <h2>Bin</h2>
+            <p>Deleted documents are kept here temporarily. Restore them or delete them permanently.</p>
+          </div>
+          <button class="secondary danger" id="emptyBin" type="button">Empty Bin</button>
+        </div>
+        <div class="toolbar">
+          <input id="binSearch" placeholder="Search the Bin…" autocomplete="off" />
+          <button class="secondary" id="refreshBin" type="button">Refresh</button>
+        </div>
+        <p id="binMessage" class="report-message" aria-live="polite"></p>
+        <div id="binList" class="document-list">
+          <div class="empty">Loading Bin…</div>
         </div>
       </section>
       <section id="editorView" class="view hidden">
