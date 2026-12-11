@@ -134,6 +134,11 @@ npm run seed-demo
 It is safe to run more than once (existing document numbers are skipped). The demo sign-in is
 **username `demo` / password `Demo1234`** — change or disable it before going live.
 
+**No Node.js?** Run the same seed from **Supabase → SQL Editor** instead:
+open `database/seed_demo.sql`, paste it into a new query, and click **Run**. It creates three
+demo accounts (`demo` / `Demo1234`, `admin` / `Admin1234`, `staff` / `Staff1234`) and the same
+seven sample documents. It is also safe to re-run.
+
 To change a key later: edit it in Vercel → Settings → Environment Variables, then **Redeploy**.
 Changing `SESSION_SECRET` signs everyone out.
 
