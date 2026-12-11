@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Signing in · Financial Forms Management</title>
+    <link rel="stylesheet" href="/css/login.css" />
+    <style>
+      .callback-message { margin: 18px 0 0; color: var(--muted); font-size: 14px; }
+      .callback-spinner {
+        width: 34px; height: 34px; margin: 6px auto 0;
+        border: 3px solid var(--line); border-top-color: var(--blue);
+        border-radius: 50%; animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .callback-card [hidden] { display: none; }
+      .callback-card a { color: var(--blue-dark); font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <main class="login-card callback-card">
+      <img class="login-logo" src="/images/logo.png" alt="Financial Forms System logo" />
+      <h1>FINCORE</h1>
+      <p class="login-sub">Management System</p>
+
+      <div id="working">
+        <div class="callback-spinner" aria-hidden="true"></div>
+        <p class="callback-message">Finishing sign-in with Google…</p>
+      </div>
+
+      <div id="failed" hidden>
+        <p id="failedMessage" class="login-error" role="alert"></p>
+        <p class="callback-message"><a href="/login">Back to sign in</a></p>
+      </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script>
+      const working = document.getElementById('working');
+      const failed = document.getElementById('failed');
+      const failedMessage = document.getElementById('failedMessage');
+
+      function fail(message) {
+        working.hidden = true;
+        failed.hidden = false;
+        failedMessage.textContent = message || 'Could not sign in with Google. Please try again.';
+      }
+
+      async function finish() {
+        const params = new URLSearchParams(location.search);
+        const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+        const linkError = params.get('error_description') || hash.get('error_description') || params.get('error') || hash.get('error');
+        if (linkError) return fail(linkError);
+
+        if (!window.supabase) return fail('Could not load the sign-in library. Check your connection and try again.');
+
+        let config;
+        try {
+          const response = await fetch('/api/auth/config', { cache: 'no-store' });
+          config = await response.json();
+        } catch {
+          return fail('Could not reach the server. Check your connection and try again.');
+        }
+        if (!config || !config.configured) return fail('Google sign-in is not set up yet. See the README.');
+
+        const client = window.supabase.createClient(config.url, config.publishableKey, {
+          auth: { flowType: 'pkce', detectSessionInUrl: true, persistSession: true }
+        });
+
+        let session = null;
+        try {
+          const { data, error } = await client.auth.getSession();
+          if (error) return fail(error.message);
+          session = data && data.session ? data.session : null;
+
+          const code = params.get('code');
+          if (!session && code) {
+            const exchanged = await client.auth.exchangeCodeForSession(code);
+            if (exchanged.error) return fail(exchanged.error.message);
+            session = exchanged.data && exchanged.data.session ? exchanged.data.session : null;
+          }
+        } catch (error) {
+          return fail(error.message);
+        }
+        if (!session || !session.access_token) return fail('Google did not return a sign-in. Please try again.');
+
+        try {
+          const response = await fetch('/api/auth/google', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ accessToken: session.access_token })
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) return fail(data.message || 'Could not sign you in. Please try again.');
+        } catch {
+          return fail('Could not reach the server. Check your connection and try again.');
+        }
+
+        try { await client.auth.signOut({ scope: 'local' }); } catch { /* our own cookie is what matters */ }
+        location.replace('/');
+      }
+
+      finish();
+    </script>
+  </body>
+</html>

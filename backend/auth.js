@@ -16,9 +16,10 @@ const USERNAME_PATTERN = /^[A-Za-z0-9._-]{3,50}$/;
 // immediately signed out right after registering.
 const CLOCK_SKEW_SECONDS = 30;
 
-function createAuth({ db, env = process.env, now = () => Date.now() } = {}) {
+function createAuth({ db, env = process.env, now = () => Date.now(), supabaseAuth } = {}) {
   // Loaded lazily so tests (and tools that never touch the database) do not need Supabase.
   const rpc = db ? db.rpc : (...args) => require('./config/database').rpc(...args);
+  const supa = supabaseAuth || require('./supabaseAuth');
   const nowSeconds = () => Math.floor(now() / 1000);
   const isSecure = (req) => Boolean(req.secure || env.VERCEL);
   // Only write audit entries when talking to the real database (unit tests inject a fake one).
@@ -168,6 +169,72 @@ function createAuth({ db, env = process.env, now = () => Date.now() } = {}) {
     }
   }
 
+  // Public settings the sign-in page needs to talk to Supabase Auth. The publishable (anon) key
+  // is designed to be public; the secret key never leaves the server.
+  function authConfig(req, res) {
+    res.set('Cache-Control', 'no-store');
+    const configured = supa.isConfigured(env);
+    return res.json({
+      configured,
+      url: configured ? supa.projectUrl(env) : null,
+      publishableKey: configured ? supa.publishableKey(env) : null
+    });
+  }
+
+  // Called after the browser returns from Google with a Supabase access token. We verify the
+  // token with Supabase, find (or create) the matching account, then issue the app's own cookie.
+  async function google(req, res) {
+    res.set('Cache-Control', 'no-store');
+    const secret = getSecret(env);
+    if (!secret) {
+      return res.status(503).json({ message: 'Sign-in is not set up yet: the SESSION_SECRET setting is missing (see README).' });
+    }
+    if (!supa.isConfigured(env)) {
+      return res.status(503).json({ message: 'Google sign-in is not set up yet: SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are missing (see README).' });
+    }
+    const body = req.body || {};
+    const accessToken = typeof body.accessToken === 'string' ? body.accessToken : '';
+    if (!accessToken) return res.status(400).json({ message: 'Missing Google sign-in token. Please try again.' });
+
+    try {
+      const authUser = await supa.getUser(accessToken, env);
+      if (!authUser) return res.status(401).json({ message: 'Google sign-in could not be verified. Please try again.' });
+
+      const identities = Array.isArray(authUser.identities) ? authUser.identities : [];
+      const provider = (authUser.app_metadata && authUser.app_metadata.provider)
+        || (identities[0] && identities[0].provider) || '';
+      if (provider && provider !== 'google') {
+        return res.status(403).json({ message: 'Only Google sign-in is accepted here.' });
+      }
+      const email = String(authUser.email || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) {
+        return res.status(400).json({ message: 'Google did not share an email address for this account.' });
+      }
+      if (!authUser.email_confirmed_at && !authUser.confirmed_at) {
+        return res.status(403).json({ message: 'That Google account has no verified email address.' });
+      }
+      const meta = authUser.user_metadata || {};
+      const fullName = String(meta.full_name || meta.name || '').trim();
+      const rawSubject = String(authUser.id || (identities[0] && identities[0].id) || '').trim();
+      const subject = rawSubject || null;
+
+      const user = await rpc('ffs_oauth_user', {
+        p_email: email, p_full_name: fullName, p_provider: 'google', p_subject: subject
+      });
+      if (!user) return res.status(400).json({ message: 'Could not sign in with that Google account.' });
+      if (!user.is_active) return res.status(403).json({ message: 'This account has been disabled. Ask an administrator.' });
+
+      const issuedAt = nowSeconds();
+      const lifetime = sessionSeconds(env);
+      const token = signToken({ uid: user.id, u: user.username, iat: issuedAt, exp: issuedAt + lifetime }, secret);
+      res.set('Set-Cookie', sessionCookie(token, lifetime, isSecure(req)));
+      if (persistentLog) logEvent({ action: 'SIGN IN', details: 'Signed in with Google.', actor: user.username });
+      return res.json({ username: user.username, fullName: user.full_name || null });
+    } catch (error) {
+      return failure(res, error);
+    }
+  }
+
   async function logout(req, res) {
     res.set('Cache-Control', 'no-store');
     res.set('Set-Cookie', clearedCookie(isSecure(req)));
@@ -197,7 +264,7 @@ function createAuth({ db, env = process.env, now = () => Date.now() } = {}) {
     return next();
   }
 
-  return { login, register, logout, me, requireSession, requirePage, originCheck };
+  return { login, register, google, authConfig, logout, me, requireSession, requirePage, originCheck };
 }
 
 module.exports = { createAuth, MAX_FAILED_ATTEMPTS, LOCK_MINUTES };

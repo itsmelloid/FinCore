@@ -23,9 +23,16 @@ app.get('/register', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.sendFile(path.join(frontend, 'login.html'));
 });
+// Where Supabase sends people back after they pick a Google account.
+app.get('/auth/callback', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.sendFile(path.join(frontend, 'auth-callback.html'));
+});
 app.post('/api/login', auth.login);
 app.post('/api/register', auth.register);
 app.post('/api/logout', auth.logout);
+app.get('/api/auth/config', auth.authConfig);
+app.post('/api/auth/google', auth.google);
 
 // --- The app itself: only for signed-in people ---
 const sendApp = (req, res) => res.sendFile(path.join(frontend, 'index.html'));

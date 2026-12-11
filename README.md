@@ -46,6 +46,7 @@ Create a new (private) GitHub repository and upload this folder's contents to it
    |------|-------|
    | `SUPABASE_URL` | your Project URL from step 2 |
    | `SUPABASE_SECRET_KEY` | your secret key from step 2 |
+   | `SUPABASE_PUBLISHABLE_KEY` | your publishable key from step 2 (optional; only needed for Google sign-in) |
    | `SESSION_SECRET` | a long random string (32+ characters). Make one by running `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
    | `APP_TIMEZONE` | `Asia/Manila` (optional; used for documents that have no date) |
 
@@ -68,7 +69,62 @@ There is also a public **Create account** link on the sign-in page, so people ca
 (set `ALLOW_REGISTRATION=false` to close sign-ups and rely only on the commands above). After signing in the
 dashboard should show **Database: Connected**.
 
-### 6. Add demo data (optional)
+### 6. Add Google sign-in (optional)
+
+The login page can show a **Continue with Google** button. Supabase Auth runs the Google
+handshake; this app then checks the Google identity and issues its normal sign-in cookie, so the
+rest of the app is unchanged. You need two things: a Google OAuth client and Supabase Auth enabled.
+
+> Usernames for Google accounts come from the part of the email before `@`. If that name is already
+> taken, a number is added (`maria`, `maria-1`, …). Google users cannot sign in with a password; an
+> administrator can still disable them with `npm run users -- disable <username>`.
+
+**A. Google Cloud (create the OAuth client)**
+1. Open <https://console.cloud.google.com> and pick (or create) a project.
+2. Go to **APIs & Services → OAuth consent screen**. Choose **External**, fill in the app name and
+   support email, and save. While testing, add your own Google account under **Test users**.
+3. Go to **APIs & Services → Credentials → Create credentials → OAuth client ID**.
+4. Application type: **Web application**. Name it (for example `FinCore`).
+5. Under **Authorized redirect URIs**, add the callback URL Supabase shows you in the next part.
+   It looks like `https://<your-project-ref>.supabase.co/auth/v1/callback`.
+   Click **Create** and copy the **Client ID** and **Client secret**.
+
+**B. Supabase (turn the provider on)**
+1. Open your project at <https://supabase.com/dashboard>.
+2. Go to **Authentication → Providers** (older dashboards: **Authentication → Sign In / Providers**).
+3. Find **Google**, switch it **on**, paste the **Client ID** and **Client secret** from Google, and
+   click **Save**.
+4. Go to **Authentication → URL Configuration**.
+   - **Site URL:** `http://localhost:3000` for local work, or your Vercel URL when deployed.
+   - **Redirect URLs:** add both the local and hosted callback pages used by this app:
+     ```
+     http://localhost:3000/auth/callback
+     https://your-app.vercel.app/auth/callback
+     ```
+     (Use your real Vercel domain. You can add both at once while you develop.)
+5. Go to **Project Settings → API Keys** and copy the **Publishable key** (starts with
+   `sb_publishable_`; older projects: the **anon** key from **Legacy API keys**).
+
+**C. This app**
+1. Put the publishable key in your environment (never the secret key in the browser):
+   - Local: add `SUPABASE_PUBLISHABLE_KEY=sb_publishable_...` to `.env`.
+   - Vercel: add the same variable under **Settings → Environment Variables**, then **Redeploy**.
+2. Run the latest `database/supabase_schema.sql` once (it adds the email/auth columns and the
+   `ffs_oauth_user` function the Google flow needs; it is safe to re-run).
+3. Restart the server (`npm start`) or redeploy. The button appears on `/login` as soon as
+   `/api/auth/config` reports Supabase Auth is configured.
+
+**D. Test it**
+1. Open <http://localhost:3000/login> and click **Continue with Google**.
+2. Pick a Google account. You should land back on `/auth/callback`, then be taken into the app.
+3. Check **Authentication → Users** in Supabase to see the new Google user, and
+   `npm run users -- list` to see the matching app account.
+
+If you later change the domain, update **Site URL** and **Redirect URLs** in Supabase, and add the
+new callback to the Google client's **Authorized redirect URIs** (Google only redirects to the
+Supabase callback URL, so you normally do not add your Vercel URL there).
+
+### 7. Add demo data (optional)
 To create a `demo` account plus sample Disbursement Vouchers, Journal Entry Vouchers and Subsidiary Ledgers:
 
 ```
@@ -104,6 +160,12 @@ The dashboard's database status and the Vercel logs (Deployments → latest → 
 | "holds the publishable key" / "holds the anon key" | You pasted the wrong key. Use the secret / service_role key. |
 | "Could not find the function … Did you run database/supabase_schema.sql" | The SQL in step 1 was not run, or was run in a different Supabase project. Run it, then try again. |
 | "permission denied" or "Invalid API key" | The key belongs to a different project than the URL, or was regenerated. Copy both again from the same project. |
+| Google button missing on the login page | `SUPABASE_PUBLISHABLE_KEY` is not set (the server hides the button until it is). Add it and restart/redeploy. |
+| "Google sign-in is not set up yet" | Same as above: `SUPABASE_URL` or `SUPABASE_PUBLISHABLE_KEY` is missing. |
+| `redirect_uri_mismatch` from Google | The Google client's **Authorized redirect URI** must be exactly the Supabase callback (`https://<ref>.supabase.co/auth/v1/callback`). |
+| "Provider is not enabled" or "Unsupported provider" | Google is not switched on under **Authentication → Providers** in Supabase. |
+| Google returns to the page but says sign-in failed | The `/auth/callback` URL (local and deployed) must be listed under **Authentication → URL Configuration → Redirect URLs**. |
+| `Could not find the function ffs_oauth_user` | Re-run the latest `database/supabase_schema.sql` in the SQL Editor (safe to re-run). |
 | Page loads but is unstyled or logos are missing | Check that `vercel.json` was uploaded to the repository root. |
 
 ---
@@ -112,8 +174,9 @@ The dashboard's database status and the Vercel logs (Deployments → latest → 
 1. Install Node.js 20 or newer.
 2. Run `npm install`.
 3. Copy `.env.example` to `.env` and fill in `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (you can use the same
-   Supabase project). Optionally set `SESSION_SECRET` too; if you do not, a temporary one is used and you are signed out
-   whenever the server restarts.
+   Supabase project). To use the **Continue with Google** button locally, also set
+   `SUPABASE_PUBLISHABLE_KEY` (see step 6). Optionally set `SESSION_SECRET` too; if you do not, a
+   temporary one is used and you are signed out whenever the server restarts.
 4. Create an account: `npm run create-user -- admin` (see step 5 above), or run `npm run seed-demo` for a
    ready-made `demo` / `Demo1234` account with sample Disbursement Voucher, Journal Entry Voucher and
    Subsidiary Ledger records. You can also register a new user from the login page's **Create account** link.

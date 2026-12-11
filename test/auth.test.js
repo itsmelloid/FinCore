@@ -251,3 +251,80 @@ test('originCheck: blocks changes sent from another website, allows same-site an
   const noOrigin = await call(auth.originCheck, { method: 'POST', headers: { host: 'app.example.com' } });
   assert.equal(noOrigin.nexted, true);
 });
+
+// ---------------- Google sign-in ----------------
+
+function fakeSupa({ configured = true, user = null, error = null } = {}) {
+  return {
+    isConfigured: () => configured,
+    projectUrl: () => 'https://demo.supabase.co',
+    publishableKey: () => 'sb_publishable_test',
+    async getUser() {
+      if (error) throw error;
+      return user;
+    }
+  };
+}
+
+const GOOGLE_USER = {
+  id: 'google-uid-1',
+  email: 'Maria@Example.com',
+  email_confirmed_at: '2026-01-01T00:00:00Z',
+  app_metadata: { provider: 'google' },
+  user_metadata: { full_name: 'Maria Santos' },
+  identities: [{ provider: 'google', id: 'google-uid-1' }]
+};
+
+test('authConfig: publishes the URL and publishable key only when configured', async () => {
+  const configured = createAuth({ db: await makeDb(), env: { SESSION_SECRET: SECRET }, now: () => NOW, supabaseAuth: fakeSupa() });
+  assert.deepEqual((await call(configured.authConfig, {})).body, {
+    configured: true, url: 'https://demo.supabase.co', publishableKey: 'sb_publishable_test'
+  });
+  const missing = createAuth({ db: await makeDb(), env: { SESSION_SECRET: SECRET }, now: () => NOW, supabaseAuth: fakeSupa({ configured: false }) });
+  assert.deepEqual((await call(missing.authConfig, {})).body, { configured: false, url: null, publishableKey: null });
+});
+
+test('google: a verified Supabase token signs in and creates the app session', async () => {
+  const calls = [];
+  const db = {
+    async rpc(name, args) {
+      calls.push([name, args]);
+      if (name === 'ffs_oauth_user') {
+        return { id: 12, username: 'maria', full_name: 'Maria Santos', is_active: true, password_changed: nowSeconds };
+      }
+      throw new Error(`unexpected rpc ${name}`);
+    }
+  };
+  const auth = createAuth({ db, env: { SESSION_SECRET: SECRET }, now: () => NOW, supabaseAuth: fakeSupa({ user: GOOGLE_USER }) });
+  const r = await call(auth.google, { body: { accessToken: 't'.repeat(40) }, secure: true });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { username: 'maria', fullName: 'Maria Santos' });
+  const token = /ffs_session=([^;]+)/.exec(r.headers['Set-Cookie'])[1];
+  assert.equal(verifyToken(token, SECRET, nowSeconds).uid, 12);
+  assert.deepEqual(calls[0], ['ffs_oauth_user', {
+    p_email: 'maria@example.com', p_full_name: 'Maria Santos', p_provider: 'google', p_subject: 'google-uid-1'
+  }]);
+});
+
+test('google: a token Supabase cannot verify is refused and no cookie is set', async () => {
+  const auth = createAuth({ db: await makeDb(), env: { SESSION_SECRET: SECRET }, now: () => NOW, supabaseAuth: fakeSupa({ user: null }) });
+  const r = await call(auth.google, { body: { accessToken: 't'.repeat(40) } });
+  assert.equal(r.status, 401);
+  assert.equal(r.headers['Set-Cookie'], undefined);
+});
+
+test('google: non-Google identities and disabled app accounts are refused', async () => {
+  const github = createAuth({
+    db: await makeDb(), env: { SESSION_SECRET: SECRET }, now: () => NOW,
+    supabaseAuth: fakeSupa({ user: { ...GOOGLE_USER, app_metadata: { provider: 'github' }, identities: [{ provider: 'github' }] } })
+  });
+  assert.equal((await call(github.google, { body: { accessToken: 't'.repeat(40) } })).status, 403);
+
+  const disabled = createAuth({
+    db: { async rpc() { return { id: 12, username: 'maria', is_active: false, password_changed: nowSeconds }; } },
+    env: { SESSION_SECRET: SECRET }, now: () => NOW, supabaseAuth: fakeSupa({ user: GOOGLE_USER })
+  });
+  const r = await call(disabled.google, { body: { accessToken: 't'.repeat(40) } });
+  assert.equal(r.status, 403);
+  assert.equal(r.headers['Set-Cookie'], undefined);
+});

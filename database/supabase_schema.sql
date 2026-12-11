@@ -329,6 +329,73 @@ CREATE TABLE IF NOT EXISTS app_users (
 -- Usernames are unique regardless of upper/lower case ("Admin" and "admin" are the same person).
 CREATE UNIQUE INDEX IF NOT EXISTS idx_app_users_username ON app_users (lower(username));
 
+-- Accounts created through "Sign in with Google" (Supabase Auth). Local password accounts keep
+-- password_hash; Google accounts leave it NULL. auth_subject is the Supabase user id.
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS email TEXT NULL;
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS auth_provider TEXT NULL;
+ALTER TABLE app_users ADD COLUMN IF NOT EXISTS auth_subject TEXT NULL;
+ALTER TABLE app_users ALTER COLUMN password_hash DROP NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_app_users_email ON app_users (lower(email)) WHERE email IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_app_users_auth_identity
+  ON app_users (auth_provider, auth_subject) WHERE auth_subject IS NOT NULL;
+
+-- Finds the account for a verified Supabase (Google) user, creating it on first sign-in.
+-- Usernames are made from the email's local part and made unique if that name is taken.
+CREATE OR REPLACE FUNCTION ffs_oauth_user(
+  p_email text, p_full_name text, p_provider text, p_subject text)
+RETURNS jsonb LANGUAGE plpgsql SET search_path = public
+AS $$
+DECLARE
+  v_user app_users%ROWTYPE;
+  v_base text;
+  v_username text;
+  v_n int := 0;
+BEGIN
+  p_email := lower(btrim(coalesce(p_email, '')));
+  p_provider := nullif(btrim(coalesce(p_provider, '')), '');
+  p_subject := nullif(btrim(coalesce(p_subject, '')), '');
+  IF p_email = '' OR position('@' IN p_email) = 0 THEN RETURN NULL; END IF;
+
+  SELECT * INTO v_user FROM app_users
+   WHERE (p_subject IS NOT NULL AND auth_provider = p_provider AND auth_subject = p_subject)
+      OR lower(email) = p_email
+   ORDER BY (auth_subject IS NOT NULL) DESC, id
+   LIMIT 1;
+
+  IF NOT FOUND THEN
+    v_base := regexp_replace(split_part(p_email, '@', 1), '[^a-z0-9._-]', '', 'g');
+    IF length(v_base) < 3 THEN v_base := 'user'; END IF;
+    v_base := left(v_base, 40);
+    v_username := v_base;
+    WHILE EXISTS (SELECT 1 FROM app_users WHERE lower(username) = lower(v_username)) LOOP
+      v_n := v_n + 1;
+      v_username := left(v_base, greatest(1, 40 - length(v_n::text) - 1)) || '-' || v_n::text;
+    END LOOP;
+
+    INSERT INTO app_users (username, full_name, password_hash, email, auth_provider, auth_subject)
+    VALUES (v_username, NULLIF(p_full_name, ''), NULL, p_email, p_provider, p_subject)
+    RETURNING * INTO v_user;
+  ELSE
+    UPDATE app_users SET
+      email = coalesce(email, p_email),
+      auth_provider = coalesce(auth_provider, p_provider),
+      auth_subject = coalesce(auth_subject, p_subject),
+      full_name = coalesce(NULLIF(full_name, ''), NULLIF(p_full_name, '')),
+      last_login_at = now(),
+      updated_at = now()
+    WHERE id = v_user.id
+    RETURNING * INTO v_user;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_user.id, 'username', v_user.username, 'full_name', v_user.full_name,
+    'is_active', v_user.is_active,
+    'password_changed', floor(extract(epoch FROM v_user.password_changed_at))
+  );
+END;
+$$;
+
 -- Used at sign-in: returns the user (including the password hash) or NULL.
 CREATE OR REPLACE FUNCTION ffs_get_user(p_username text) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = public
