@@ -22,9 +22,68 @@ body {
   background: var(--bg);
   color: var(--ink);
   font-family: "DM Sans", system-ui, sans-serif;
+  position: relative;
+  overflow-x: hidden;
+}
+
+/* ---------------------------------------------------------------------------
+   Floating bubble background (15 bubbles, varied sizes)
+   --------------------------------------------------------------------------- */
+.bubble-layer {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.bubble {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%,
+    rgba(255, 255, 255, 0.96),
+    rgba(255, 255, 255, 0.42) 46%,
+    rgba(40, 121, 237, 0.14) 100%);
+  box-shadow:
+    inset -6px -8px 16px rgba(31, 95, 191, 0.10),
+    inset 4px 4px 10px rgba(255, 255, 255, 0.85),
+    0 12px 26px rgba(100, 116, 139, 0.12);
+  opacity: 0.75;
+  animation: bubbleFloat var(--dur, 16s) ease-in-out infinite;
+  animation-delay: var(--delay, 0s);
+  will-change: transform;
+}
+
+@keyframes bubbleFloat {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  33% { transform: translate3d(var(--dx, 18px), -26px, 0) scale(1.06); }
+  66% { transform: translate3d(calc(var(--dx, 18px) * -0.6), -8px, 0) scale(0.96); }
+}
+
+.bubble:nth-child(1)  { width: 28px;  height: 28px;  left: 6%;  top: 18%; --dur: 14s; --delay: -2s;  --dx: 14px; }
+.bubble:nth-child(2)  { width: 52px;  height: 52px;  left: 14%; top: 62%; --dur: 18s; --delay: -6s;  --dx: -18px; }
+.bubble:nth-child(3)  { width: 76px;  height: 76px;  left: 24%; top: 12%; --dur: 20s; --delay: -9s;  --dx: 22px; }
+.bubble:nth-child(4)  { width: 40px;  height: 40px;  left: 33%; top: 78%; --dur: 15s; --delay: -4s;  --dx: -12px; }
+.bubble:nth-child(5)  { width: 96px;  height: 96px;  left: 42%; top: 30%; --dur: 24s; --delay: -12s; --dx: 18px; }
+.bubble:nth-child(6)  { width: 64px;  height: 64px;  left: 52%; top: 70%; --dur: 19s; --delay: -7s;  --dx: -20px; }
+.bubble:nth-child(7)  { width: 110px; height: 110px; left: 62%; top: 16%; --dur: 26s; --delay: -15s; --dx: 16px; }
+.bubble:nth-child(8)  { width: 34px;  height: 34px;  left: 70%; top: 56%; --dur: 13s; --delay: -3s;  --dx: -14px; }
+.bubble:nth-child(9)  { width: 88px;  height: 88px;  left: 78%; top: 82%; --dur: 22s; --delay: -10s; --dx: 20px; }
+.bubble:nth-child(10) { width: 46px;  height: 46px;  left: 86%; top: 24%; --dur: 16s; --delay: -5s;  --dx: -16px; }
+.bubble:nth-child(11) { width: 120px; height: 120px; left: 92%; top: 66%; --dur: 28s; --delay: -18s; --dx: 12px; }
+.bubble:nth-child(12) { width: 22px;  height: 22px;  left: 3%;  top: 88%; --dur: 12s; --delay: -1s;  --dx: 10px; }
+.bubble:nth-child(13) { width: 58px;  height: 58px;  left: 47%; top: 4%;  --dur: 17s; --delay: -8s;  --dx: -22px; }
+.bubble:nth-child(14) { width: 70px;  height: 70px;  left: 68%; top: 92%; --dur: 21s; --delay: -13s; --dx: 18px; }
+.bubble:nth-child(15) { width: 30px;  height: 30px;  left: 90%; top: 8%;  --dur: 14s; --delay: -6s;  --dx: -12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble { animation: none; }
 }
 
 .login-card {
+  position: relative;
+  z-index: 1;
   width: 100%;
   max-width: 380px;
   padding: 36px 32px 28px;
@@ -32,6 +91,21 @@ body {
   background: var(--bg);
   box-shadow: var(--shadow-raised);
   text-align: center;
+}
+
+/* White neumorphic tile behind the logo */
+.logo-tile {
+  width: 104px;
+  height: 104px;
+  margin: 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 28px;
+  background: #fff;
+  box-shadow:
+    8px 8px 16px #c5c9d0,
+    -8px -8px 16px #fff,
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 .login-logo { width: 72px; height: 72px; object-fit: contain; }
@@ -69,14 +143,21 @@ input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   top: 50%;
   right: 8px;
   transform: translateY(-50%);
-  padding: 6px 10px;
+  padding: 7px 11px;
   border: 0;
-  border-radius: 8px;
-  background: transparent;
+  border-radius: 9px;
+  background: #fff;
   color: var(--blue-dark);
   font: 600 13px "DM Sans", sans-serif;
   cursor: pointer;
+  box-shadow: 3px 3px 6px #c5c9d0, -3px -3px 6px #fff;
+  transition: box-shadow 0.15s ease, transform 0.15s ease;
 }
+.ghost:active {
+  box-shadow: inset 2px 2px 4px #c5c9d0, inset -2px -2px 4px #fff;
+  transform: translateY(-50%) translateY(1px);
+}
+.ghost:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
 .login-error {
   margin: 14px 0 0;
@@ -94,11 +175,17 @@ input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   padding: 13px;
   border: 0;
   border-radius: 12px;
-  background: linear-gradient(135deg, var(--blue), var(--blue-dark));
-  color: #fff;
+  background: #fff;
+  color: var(--blue-dark);
   font: 700 15px "DM Sans", sans-serif;
   cursor: pointer;
-  box-shadow: 4px 4px 10px #c5c9d0, -4px -4px 10px #fff;
+  box-shadow: 6px 6px 12px #c5c9d0, -6px -6px 12px #fff;
+  transition: color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+.login-submit:hover { color: var(--blue); }
+.login-submit:active {
+  box-shadow: inset 4px 4px 8px #c5c9d0, inset -4px -4px 8px #fff;
+  transform: translateY(1px);
 }
 .login-submit:disabled { opacity: 0.7; cursor: wait; }
 .login-submit:focus-visible { outline: 2px solid var(--blue-dark); outline-offset: 3px; }
@@ -109,7 +196,7 @@ input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .login-hint { display: block; margin: 6px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
 .login-hint[hidden], form[hidden], .login-foot span[hidden] { display: none; }
 
-.google-wrap { margin-top: 18px; }
+.google-wrap { margin-top: 0; }
 .google-wrap[hidden] { display: none; }
 
 .google-btn {
@@ -118,16 +205,21 @@ input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   justify-content: center;
   gap: 10px;
   width: 100%;
-  padding: 12px 14px;
+  padding: 13px 14px;
   border: 0;
   border-radius: 12px;
   background: #fff;
   color: #1f2937;
-  font: 600 15px "DM Sans", sans-serif;
+  font: 700 15px "DM Sans", sans-serif;
   cursor: pointer;
-  box-shadow: 4px 4px 10px #c5c9d0, -4px -4px 10px #fff;
+  box-shadow: 6px 6px 12px #c5c9d0, -6px -6px 12px #fff;
+  transition: color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
 }
-.google-btn:hover { background: #f8fafc; }
+.google-btn:hover { color: var(--blue); }
+.google-btn:active {
+  box-shadow: inset 4px 4px 8px #c5c9d0, inset -4px -4px 8px #fff;
+  transform: translateY(1px);
+}
 .google-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 .google-btn:disabled { opacity: 0.7; cursor: wait; }
 .google-btn.is-busy { pointer-events: none; }
@@ -137,7 +229,7 @@ input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 22px 0 4px;
+  margin: 22px 0 16px;
   color: var(--muted);
   font-size: 12px;
 }

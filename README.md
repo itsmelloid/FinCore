@@ -125,7 +125,8 @@ new callback to the Google client's **Authorized redirect URIs** (Google only re
 Supabase callback URL, so you normally do not add your Vercel URL there).
 
 ### 7. Add demo data (optional)
-To create a `demo` account plus sample Disbursement Vouchers, Journal Entry Vouchers and Subsidiary Ledgers:
+To create a `demo` account plus sample Disbursement Vouchers, Journal Entry Vouchers and Subsidiary
+Ledgers (including the 18 checks from the June 2026 Report of Checks Issued, total ₱1,682,700.00):
 
 ```
 npm run seed-demo
@@ -137,7 +138,7 @@ It is safe to run more than once (existing document numbers are skipped). The de
 **No Node.js?** Run the same seed from **Supabase → SQL Editor** instead:
 open `database/seed_demo.sql`, paste it into a new query, and click **Run**. It creates three
 demo accounts (`demo` / `Demo1234`, `admin` / `Admin1234`, `staff` / `Staff1234`) and the same
-seven sample documents. It is also safe to re-run.
+seven sample documents plus the 18 checks-issued vouchers. It is also safe to re-run.
 
 To change a key later: edit it in Vercel → Settings → Environment Variables, then **Redeploy**.
 Changing `SESSION_SECRET` signs everyone out.

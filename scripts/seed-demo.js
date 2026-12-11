@@ -245,6 +245,72 @@ const subsidiaryLedgers = [
   }
 ];
 
+// ---------------------------------------------------------------- checks issued
+// Source: "for DV.xlsx" - Report of Checks Issued, June 1-30, 2026 (checks 1001-1018,
+// total 1,682,700.00). Each row becomes a Completed Disbursement Voucher.
+const checksIssued = [
+  { checkDate: '2026-06-04', checkNo: '1001', dvNo: '26-06-0765', orsNo: '2026-06-0614', payee: 'Jake Yacapin', uacs: '50207020-00', nature: 'CA, Salary of Project Staff for May 16-31, 2026', amount: '9900.00' },
+  { checkDate: '2026-06-04', checkNo: '1002', dvNo: '26-06-0770', orsNo: '2026-06-0615', payee: 'Jake Yacapin', uacs: '50212990-00', nature: 'CA, Salary of JO Staff for May 16-31, 2026', amount: '16800.00' },
+  { checkDate: '2026-06-05', checkNo: '1003', dvNo: '26-04-0592', orsNo: '2026-04-0467', payee: 'Jake Yacapin', uacs: '50206010-00', nature: 'CA, Payroll for Student Prizes', amount: '12800.00' },
+  { checkDate: '2026-06-05', checkNo: '1004', dvNo: '26-06-0782', orsNo: '2026-06-0644', payee: 'Suarez Sister Metal Arts', uacs: '50203990-00', nature: 'Pymt., PO#26-05-265A, Service Ring for Retirees', amount: '91000.00' },
+  { checkDate: '2026-06-13', checkNo: '1005', dvNo: '26-06-0778', orsNo: '2026-06-0631', payee: 'Jake Yacapin', uacs: '50207020-00', nature: 'CA, Payment for Farm Tractor Operator for Soybean Project', amount: '13500.00' },
+  { checkDate: '2026-06-13', checkNo: '1006', dvNo: '26-06-0781', orsNo: '2026-06-0623', payee: 'Bora bora Resort', uacs: '50203990-00', nature: 'Pymt., PO#26-03-102, Catering Services', amount: '104400.00' },
+  { checkDate: '2026-06-13', checkNo: '1007', dvNo: '26-06-0793', orsNo: '2026-06-0652', payee: 'Emcorrect, Inc.', uacs: '50207020-00', nature: 'Pymt. PO#26-05-220, Refrigerator Inverter', amount: '41200.00' },
+  { checkDate: '2026-06-13', checkNo: '1008', dvNo: '26-06-0780', orsNo: '2026-06-0622', payee: 'U and I Catering Services', uacs: '50203990-00', nature: 'Pymt., PO#26-05-263, Catering Services for TESDA Visit', amount: '2000.00' },
+  { checkDate: '2026-06-13', checkNo: '1009', dvNo: '26-06-0783', orsNo: '2026-06-0624', payee: 'U and I Catering Services', uacs: '50203990-00', nature: "Pymt., PO#26-03-107, Catering Services for 2026 Women's Month", amount: '4300.00' },
+  { checkDate: '2026-06-18', checkNo: '1010', dvNo: '26-06-0816', orsNo: '2026-06-0667', payee: 'Jake Yacapin', uacs: '50207020-00', nature: 'CA, Estrablishment of solar panel mounting structure', amount: '27600.00' },
+  { checkDate: '2026-06-18', checkNo: '1011', dvNo: '26-06-0801', orsNo: '2026-06-0669', payee: 'Landbank of the Philippines', uacs: '', nature: 'Remitt., LBP Loan for June 2026', amount: '1207200.00' },
+  { checkDate: '2026-06-18', checkNo: '1012', dvNo: '26-06-0809', orsNo: '2026-06-0641', payee: 'PHIC', uacs: '', nature: 'Remitt., Newly Hired Personnel for Dec. 2024 - Apr. 2026', amount: '58500.00' },
+  { checkDate: '2026-06-18', checkNo: '1013', dvNo: '26-06-0834', orsNo: '2026-06-0675', payee: 'SK Auto Parts Trading', uacs: '50213060-01', nature: 'Pymt., PO#26-04-151, Engine Parts', amount: '20100.00' },
+  { checkDate: '2026-06-18', checkNo: '1014', dvNo: '26-06-0787', orsNo: '2026-06-0606', payee: 'U and I Catering Services', uacs: '50203990-00', nature: "Pymt., PO#26-03-106, Catering Services for 2026 Women's Month", amount: '42800.00' },
+  { checkDate: '2026-06-20', checkNo: '1015', dvNo: '26-06-0864', orsNo: '2026-06-0695', payee: 'Jake Yacapin', uacs: '50207020-00', nature: 'CA, Salary of Project Staff for June 1 - 15, 2026', amount: '10600.00' },
+  { checkDate: '2026-06-20', checkNo: '1016', dvNo: '26-06-0876', orsNo: '2026-05-0604', payee: 'Jake Yacapin', uacs: '50216010-00', nature: 'CA, Labor and wagees of Student Assistant', amount: '3900.00' },
+  { checkDate: '2026-06-20', checkNo: '1017', dvNo: '26-06-0867', orsNo: '2026-06-0700', payee: 'Jake Yacapin', uacs: '50212990-00', nature: 'CA, Salary of JO Staff for June 1 - 15, 2026', amount: '5400.00' },
+  { checkDate: '2026-06-20', checkNo: '1018', dvNo: '26-06-0838', orsNo: '2026-06-0701', payee: 'HDMF', uacs: '', nature: 'Remitt., Premiums and Loan Payment of JO Staff for April 2026', amount: '10700.00' }
+].map((row) => ({
+  documentNo: row.dvNo,
+  documentDate: row.checkDate,
+  status: 'Completed',
+  payload: {
+    fundCluster: 'MDS Current',
+    paymentMode: 'MDS Check',
+    payee: row.payee,
+    tinEmployeeNo: '',
+    orsBursNo: row.orsNo,
+    address: '',
+    fundSourceCode: '',
+    organizationalCode: '',
+    supervisorName: '',
+    supervisorDesignation: '',
+    checkAdaNo: row.checkNo,
+    bankAccount: '2452-9000-00',
+    items: [{ particulars: row.nature, responsibilityCenter: '', mfoPap: '', amount: row.amount }],
+    amountDue: row.amount,
+    tables: {
+      accountingEntries: [
+        { accountTitle: row.nature, uacsCode: row.uacs, debit: row.amount, credit: '' },
+        { accountTitle: 'Cash - MDS, Current', uacsCode: '', debit: '', credit: row.amount }
+      ]
+    },
+    fields: {
+      entityName: ENTITY,
+      fundCluster: 'MDS Current',
+      documentNo: row.dvNo,
+      documentDate: row.checkDate,
+      payee: row.payee,
+      tinEmployeeNo: '',
+      orsBursNo: row.orsNo,
+      address: '',
+      fundSourceCode: '',
+      organizationalCode: '',
+      supervisorName: '',
+      supervisorDesignation: '',
+      supervisorDate: row.checkDate,
+      paymentAmountWords: ''
+    }
+  }
+}));
+
 // ---------------------------------------------------------------- run
 async function seedGroup(formType, records, seen) {
   let added = 0;
@@ -280,8 +346,9 @@ async function seedGroup(formType, records, seen) {
     const dv = await seedGroup('disbursement-voucher', disbursementVouchers, seen);
     const jev = await seedGroup('journal-entry-voucher', journalEntryVouchers, seen);
     const sl = await seedGroup('subsidiary-ledger', subsidiaryLedgers, seen);
+    const checks = await seedGroup('disbursement-voucher', checksIssued, seen);
 
-    console.log(`\nDone. Added ${dv} disbursement voucher(s), ${jev} journal entry voucher(s), ${sl} subsidiary ledger(s).`);
+    console.log(`\nDone. Added ${dv + checks} disbursement voucher(s), ${jev} journal entry voucher(s), ${sl} subsidiary ledger(s).`);
     console.log(`\nDemo sign-in:\n  username: ${DEMO_USERNAME}\n  password: ${DEMO_PASSWORD}`);
   } catch (error) {
     console.error(`\nSeeding failed: ${error.message}`);

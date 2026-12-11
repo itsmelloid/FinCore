@@ -278,6 +278,111 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
+-- 3. Report of Checks Issued (June 1-30, 2026) as Disbursement Vouchers.
+--    Source: for DV.xlsx (checks 1001-1018, total 1,682,700.00).
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE
+  r record;
+  v_id bigint;
+  v_payload jsonb;
+BEGIN
+  FOR r IN
+    SELECT * FROM jsonb_to_recordset($checks$[
+      { "check_date": "2026-06-04", "check_no": "1001", "dv_no": "26-06-0765", "ors_no": "2026-06-0614", "payee": "Jake Yacapin", "uacs": "50207020-00", "nature": "CA, Salary of Project Staff for May 16-31, 2026", "amount": "9900.00" },
+      { "check_date": "2026-06-04", "check_no": "1002", "dv_no": "26-06-0770", "ors_no": "2026-06-0615", "payee": "Jake Yacapin", "uacs": "50212990-00", "nature": "CA, Salary of JO Staff for May 16-31, 2026", "amount": "16800.00" },
+      { "check_date": "2026-06-05", "check_no": "1003", "dv_no": "26-04-0592", "ors_no": "2026-04-0467", "payee": "Jake Yacapin", "uacs": "50206010-00", "nature": "CA, Payroll for Student Prizes", "amount": "12800.00" },
+      { "check_date": "2026-06-05", "check_no": "1004", "dv_no": "26-06-0782", "ors_no": "2026-06-0644", "payee": "Suarez Sister Metal Arts", "uacs": "50203990-00", "nature": "Pymt., PO#26-05-265A, Service Ring for Retirees", "amount": "91000.00" },
+      { "check_date": "2026-06-13", "check_no": "1005", "dv_no": "26-06-0778", "ors_no": "2026-06-0631", "payee": "Jake Yacapin", "uacs": "50207020-00", "nature": "CA, Payment for Farm Tractor Operator for Soybean Project", "amount": "13500.00" },
+      { "check_date": "2026-06-13", "check_no": "1006", "dv_no": "26-06-0781", "ors_no": "2026-06-0623", "payee": "Bora bora Resort", "uacs": "50203990-00", "nature": "Pymt., PO#26-03-102, Catering Services", "amount": "104400.00" },
+      { "check_date": "2026-06-13", "check_no": "1007", "dv_no": "26-06-0793", "ors_no": "2026-06-0652", "payee": "Emcorrect, Inc.", "uacs": "50207020-00", "nature": "Pymt. PO#26-05-220, Refrigerator Inverter", "amount": "41200.00" },
+      { "check_date": "2026-06-13", "check_no": "1008", "dv_no": "26-06-0780", "ors_no": "2026-06-0622", "payee": "U and I Catering Services", "uacs": "50203990-00", "nature": "Pymt., PO#26-05-263, Catering Services for TESDA Visit", "amount": "2000.00" },
+      { "check_date": "2026-06-13", "check_no": "1009", "dv_no": "26-06-0783", "ors_no": "2026-06-0624", "payee": "U and I Catering Services", "uacs": "50203990-00", "nature": "Pymt., PO#26-03-107, Catering Services for 2026 Women's Month", "amount": "4300.00" },
+      { "check_date": "2026-06-18", "check_no": "1010", "dv_no": "26-06-0816", "ors_no": "2026-06-0667", "payee": "Jake Yacapin", "uacs": "50207020-00", "nature": "CA, Estrablishment of solar panel mounting structure", "amount": "27600.00" },
+      { "check_date": "2026-06-18", "check_no": "1011", "dv_no": "26-06-0801", "ors_no": "2026-06-0669", "payee": "Landbank of the Philippines", "uacs": "", "nature": "Remitt., LBP Loan for June 2026", "amount": "1207200.00" },
+      { "check_date": "2026-06-18", "check_no": "1012", "dv_no": "26-06-0809", "ors_no": "2026-06-0641", "payee": "PHIC", "uacs": "", "nature": "Remitt., Newly Hired Personnel for Dec. 2024 - Apr. 2026", "amount": "58500.00" },
+      { "check_date": "2026-06-18", "check_no": "1013", "dv_no": "26-06-0834", "ors_no": "2026-06-0675", "payee": "SK Auto Parts Trading", "uacs": "50213060-01", "nature": "Pymt., PO#26-04-151, Engine Parts", "amount": "20100.00" },
+      { "check_date": "2026-06-18", "check_no": "1014", "dv_no": "26-06-0787", "ors_no": "2026-06-0606", "payee": "U and I Catering Services", "uacs": "50203990-00", "nature": "Pymt., PO#26-03-106, Catering Services for 2026 Women's Month", "amount": "42800.00" },
+      { "check_date": "2026-06-20", "check_no": "1015", "dv_no": "26-06-0864", "ors_no": "2026-06-0695", "payee": "Jake Yacapin", "uacs": "50207020-00", "nature": "CA, Salary of Project Staff for June 1 - 15, 2026", "amount": "10600.00" },
+      { "check_date": "2026-06-20", "check_no": "1016", "dv_no": "26-06-0876", "ors_no": "2026-05-0604", "payee": "Jake Yacapin", "uacs": "50216010-00", "nature": "CA, Labor and wagees of Student Assistant", "amount": "3900.00" },
+      { "check_date": "2026-06-20", "check_no": "1017", "dv_no": "26-06-0867", "ors_no": "2026-06-0700", "payee": "Jake Yacapin", "uacs": "50212990-00", "nature": "CA, Salary of JO Staff for June 1 - 15, 2026", "amount": "5400.00" },
+      { "check_date": "2026-06-20", "check_no": "1018", "dv_no": "26-06-0838", "ors_no": "2026-06-0701", "payee": "HDMF", "uacs": "", "nature": "Remitt., Premiums and Loan Payment of JO Staff for April 2026", "amount": "10700.00" }
+    ]$checks$::jsonb) AS x(
+      check_date date, check_no text, dv_no text, ors_no text,
+      payee text, uacs text, nature text, amount numeric)
+    ORDER BY dv_no
+  LOOP
+    IF EXISTS (SELECT 1 FROM documents WHERE document_no = r.dv_no) THEN
+      RAISE NOTICE 'skip % (already exists)', r.dv_no;
+      CONTINUE;
+    END IF;
+
+    v_payload := jsonb_build_object(
+      'fundCluster', 'MDS Current',
+      'paymentMode', 'MDS Check',
+      'payee', r.payee,
+      'tinEmployeeNo', '',
+      'orsBursNo', r.ors_no,
+      'address', '',
+      'fundSourceCode', '',
+      'organizationalCode', '',
+      'supervisorName', '',
+      'supervisorDesignation', '',
+      'checkAdaNo', r.check_no,
+      'bankAccount', '2452-9000-00',
+      'items', jsonb_build_array(jsonb_build_object(
+        'particulars', r.nature,
+        'responsibilityCenter', '',
+        'mfoPap', '',
+        'amount', r.amount::text
+      )),
+      'amountDue', r.amount::text,
+      'tables', jsonb_build_object('accountingEntries', jsonb_build_array(
+        jsonb_build_object(
+          'accountTitle', r.nature, 'uacsCode', coalesce(r.uacs, ''),
+          'debit', r.amount::text, 'credit', ''
+        ),
+        jsonb_build_object(
+          'accountTitle', 'Cash - MDS, Current', 'uacsCode', '',
+          'debit', '', 'credit', r.amount::text
+        )
+      )),
+      'fields', jsonb_build_object(
+        'entityName', 'Agusan del Sur State University',
+        'fundCluster', 'MDS Current',
+        'documentNo', r.dv_no,
+        'documentDate', to_char(r.check_date, 'YYYY-MM-DD'),
+        'payee', r.payee,
+        'tinEmployeeNo', '',
+        'orsBursNo', r.ors_no,
+        'address', '',
+        'fundSourceCode', '',
+        'organizationalCode', '',
+        'supervisorName', '',
+        'supervisorDesignation', '',
+        'supervisorDate', to_char(r.check_date, 'YYYY-MM-DD'),
+        'paymentAmountWords', ''
+      )
+    );
+
+    v_id := ffs_create_document(
+      'disbursement-voucher',
+      r.dv_no,
+      'Agusan del Sur State University',
+      r.check_date,
+      jsonb_set(v_payload, '{owner}', '"demo"', true),
+      'demo'
+    );
+
+    PERFORM ffs_change_status(v_id, ARRAY['disbursement-voucher'], 'For Review', ARRAY['Draft'], 'demo');
+    PERFORM ffs_change_status(v_id, ARRAY['disbursement-voucher'], 'Approved', ARRAY['For Review'], 'demo');
+    PERFORM ffs_change_status(v_id, ARRAY['disbursement-voucher'], 'Completed', ARRAY['Approved'], 'demo');
+
+    RAISE NOTICE 'added check % / DV % (%)', r.check_no, r.dv_no, r.amount;
+  END LOOP;
+END $$;
+
+-- ---------------------------------------------------------------------------
 -- Summary
 -- ---------------------------------------------------------------------------
 SELECT 'demo users' AS kind, count(*) AS added
@@ -286,4 +391,11 @@ UNION ALL
 SELECT 'sample documents', count(*)
 FROM documents
 WHERE document_no IN ('DV-2026-001', 'DV-2026-002', 'DV-2026-003',
-                      'JEV-2026-001', 'JEV-2026-002', 'SL-2026-001', 'SL-2026-002');
+                      'JEV-2026-001', 'JEV-2026-002', 'SL-2026-001', 'SL-2026-002')
+UNION ALL
+SELECT 'checks issued (June 2026)', count(*)
+FROM documents
+WHERE document_no IN ('26-06-0765', '26-06-0770', '26-04-0592', '26-06-0782', '26-06-0778',
+                      '26-06-0781', '26-06-0793', '26-06-0780', '26-06-0783', '26-06-0816',
+                      '26-06-0801', '26-06-0809', '26-06-0834', '26-06-0787', '26-06-0864',
+                      '26-06-0876', '26-06-0867', '26-06-0838');
